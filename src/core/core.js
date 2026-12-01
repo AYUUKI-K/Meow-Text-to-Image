@@ -48,6 +48,10 @@ export function imageDay(filename) {
 export function cleanDrawingTitle(text) {
     return text.replace(/[\r\n]+/g,' ').replace(/^[\s┈]+|[\s┈]+$/g,'');
 }
+export function drawingCaptionStart(text,tagStart) {
+    const caption=/(^|\n)[ \t]*┈┈[^\r\n]+?┈┈[ \t]*(?:\r?\n[ \t]*)*$/.exec(text.slice(0,tagStart));
+    return caption ? caption.index+caption[1].length : tagStart;
+}
 const titleEntities = {'&':'&amp;','<':'&lt;','>':'&gt;'};
 const decodedTitleEntities = Object.fromEntries(Object.entries(titleEntities).map(([key,value])=>[value,key]));
 export function embedDrawingTitle(title) {

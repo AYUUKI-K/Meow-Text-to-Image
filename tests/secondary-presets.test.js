@@ -196,6 +196,8 @@ test('the Electronic Ghost example shows a title for every enabled drawing, incl
     const draws=[...enabled.matchAll(/<draw [^>]+>([\s\S]*?)<\/draw>/g)];
     assert.equal(draws.length,3);
     assert.ok(draws.every(([, content])=>/<title>[^<]+<\/title>\s*<tags>/.test(content)));
+    assert.match(enabled,/<title>✦·窗边晨光·\(｡•ᴗ•｡\)·✦<\/title>/);
+    assert.doesNotMatch(enabled,/┈┈/);
     assert.ok(draws.slice(0,2).every(([draw])=>!draw.includes('Text:')));
     assert.match(draws[2][0],/<draw egg="true">[\s\S]*english text\nText: Where's my tea\?###<\/tags>\s*<egg_description>/);
     assert.match(example({egg:true,eggDialogue:'original'}),/english text\nText: Where's my tea\?###<\/tags>/);

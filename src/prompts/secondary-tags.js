@@ -1,4 +1,4 @@
-import {delimiterPattern, embedDrawingTitle, maskReasoning, parseBodyBlocks} from '../core/core.js';
+import {delimiterPattern, drawingCaptionStart, maskReasoning, parseBodyBlocks} from '../core/core.js';
 import {validateEndpoint} from '../novelai/nai-connection.js';
 import {replySlot} from './secondary-presets.js';
 import {createSecondaryMacroExpander} from './secondary-macros.js';
@@ -74,7 +74,7 @@ export function secondaryBody(text, mainPattern, format) {
     let cursor = 0;
     const parts = [];
     for (const block of blocks) {
-        parts.push(visible.slice(cursor, block.start));
+        parts.push(visible.slice(cursor, Math.max(cursor, drawingCaptionStart(visible,block.start))));
         cursor = block.start + block.raw.length;
     }
     parts.push(visible.slice(cursor));
@@ -214,7 +214,7 @@ function secondaryOutputRule(options, inline, capture, {specializationInPreset =
             rule.push('先从有段尾编号的正文中选出本轮需要的不同剧情节点，再逐张写画面。有多个配图段落可选时，至少选一个前半段情节。每张图只描绘其所在段的场景，按段号顺序输出，避开彩蛋区。');
             rule.push('正文图在 after 填段尾编号（例如 P02，不带方括号），在 quote 原样摘录同段连续的短语，优先选至少 4 个字且能区分该段的引文。每个段号最多用一次。');
         } else rule.push('本轮没有可新增的正文图，省略正文图条目。');
-        if (options.title) rule.push(`每个 <draw>（包括彩蛋）都必须有且仅有一个 <title>，放在 <tags> 前，不可留空。只填一行标题正文，省略分隔线。由你根据这张图创作标题、装饰符号和颜文字。标题风格：${options.titleStyle}。例如 ✦·窗边晨光·(｡•ᴗ•｡)·✦。`);
+        if (options.title) rule.push(`每个 <draw>（包括彩蛋）都必须有且仅有一个 <title>，放在 <tags> 前，不可留空。只填一行标题正文，两侧不要加任何分隔符。由你根据这张图创作标题、装饰符号和颜文字。标题风格：${options.titleStyle}。例如 ✦·窗边晨光·(｡•ᴗ•｡)·✦。`);
         else rule.push('省略 <title> 字段。');
         if (options.egg) rule.push('最后用独立的 <draw egg="true"> 返回一张彩蛋图，省略 after 和 quote。插件会将它放到原有彩蛋标记之后。');
         else rule.push('本楼不输出彩蛋条目。');
@@ -306,9 +306,8 @@ export async function requestSecondaryTags(connection, key, body, {signal, fetch
             if(drawing.egg&&drawing!==egg)continue;
             try{
                 const prompt=flattenSecondaryPrompt(drawing.prompt);
-                const caption=embedDrawingTitle(drawing.title);
-                const fits=!caption.includes(capture.start)&&!caption.includes(capture.end);
-                prepared.push({...drawing,title:fits?drawing.title:undefined,prompt,tag:capture.start+(fits?caption:'')+prompt+capture.end});
+                const title=drawing.title&&!drawing.title.includes(capture.start)?drawing.title:undefined;
+                prepared.push({...drawing,title,prompt,tag:capture.start+prompt+capture.end});
             }catch{errors.push('有一张图的独立角色提示词格式有误。');}
         }
         if(!prepared.length)throw Error(errors[0]??'副API 未返回可用的 <draw> 绘图条目');

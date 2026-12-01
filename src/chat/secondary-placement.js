@@ -180,8 +180,9 @@ export function insertDrawingTags(body, paragraphs, drawings, egg, maxOrdinary =
   const eggStarts = new Set();
   for (const [offset, tags] of [...byOffset].sort(([a], [b]) => a - b)) {
     text += body.slice(cursor, offset);
-    for (const {tag, egg, eggDescription} of tags) {
+    for (const {tag, title, egg, eggDescription} of tags) {
       text += gap;
+      if (title) text += `┈┈${escapeDecoration(title)}┈┈${newline}`;
       starts.add(text.length);
       if (egg) eggStarts.add(text.length);
       text += tag;

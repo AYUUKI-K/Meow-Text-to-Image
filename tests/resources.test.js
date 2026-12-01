@@ -86,6 +86,7 @@ test('bundled pack contains the 2.3.0 worldbook and matching regex checksums',as
     assert.equal(hash(regex),manifest.regexSHA256);
     const book=JSON.parse(world),rules=JSON.parse(regex);
     assert.equal(Object.keys(book.entries).length,13);
+    assert.match(Object.values(book.entries).find(entry=>entry.comment==='小标题[选开]').content,/绘图标签块上一行.*┈┈标题┈┈/);
     assert.match(book.entries[3].content,/彩蛋对白按 Text: 格式另起一行/);
     assert.match(book.entries[4].content,/默认用简短英文，特殊需求时候使用中文和日文/);
     assert.ok(book.entries[10].content.includes('easter_egg'));

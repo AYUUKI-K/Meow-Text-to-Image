@@ -65,7 +65,7 @@ import {archiveContext,validateArchivePath,archiveImageURL,imageArchiveLocation,
 import {createProfilePreviews,ensureProfileIds,sampleSignature,SAMPLE_PROMPT} from './src/profiles/profile-previews.js';
 import {downloadImageSelection,downloadLocalPNG,downloadBrowserBlob} from './src/images/downloads.js';
 import {blockSlot,promptIdentity,migrateSwipeImages,readSwipeImage,writeSwipeImage,createImageFoldSaver,moveSwipeImage,swipeImageRecords,removeSwipeImages} from './src/chat/swipe-history.js';
-import { defaults, parseBodyBlocks, maskReasoning, renderedBlockRange, buildRequest, latestImageMessage, canAutoGenerate, validateFolder, imageDay, imageURL, normalizeProfile, delimiterPattern } from './src/core/core.js';
+import { defaults, parseBodyBlocks, maskReasoning, renderedBlockRange, buildRequest, latestImageMessage, canAutoGenerate, validateFolder, imageDay, imageURL, normalizeProfile, delimiterPattern, drawingCaptionStart } from './src/core/core.js';
 
 await (window.__TAURITAVERN__?.ready??window.__TAURITAVERN_MAIN_READY__);
 const isTT=()=>Boolean(window.__TAURITAVERN__);
@@ -1223,7 +1223,8 @@ function secondaryRawBody(text,pattern,format){
     let visible=maskReasoning(text,format);
     const ignored=parseBodyBlocks(text,pattern,format);
     for(const block of ignored.reverse()){
-        visible=visible.slice(0,block.start)+block.raw.replace(/[^\r\n]/g,' ')+visible.slice(block.start+block.raw.length);
+        const start=drawingCaptionStart(visible,block.start),end=block.start+block.raw.length;
+        visible=visible.slice(0,start)+visible.slice(start,end).replace(/[^\r\n]/g,' ')+visible.slice(end);
     }
     return visible.replace(/<\/?(?:content|message)>/gi,tag=>' '.repeat(tag.length));
 }

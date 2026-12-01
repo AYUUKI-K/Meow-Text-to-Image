@@ -10,7 +10,7 @@ export const drawingModules = Object.freeze({
     nsfw: ['nsfw', 'nsfw'],
 });
 export const drawingOrientations = [['', '不指定'], ['BG', 'BG'], ['BL', 'BL'], ['GL', 'GL'], ['INTERSEX', '双性']];
-export const mainDrawingTitleRule = '把小标题写在绘图标签块内的第一行。只写标题正文，以 ✦ 等装饰符号起头，下一行写画面 tag。';
+export const mainDrawingTitleRule = '每张图的小标题单独写在绘图标签块上一行，格式为 ┈┈标题┈┈，两侧各用两个 ┈ 字符，例如 ┈┈✦·窗边晨光·(｡•ᴗ•｡)·✦┈┈。';
 
 export function drawingCount(value) {
     const match = /^\s*(\d+)\s*(?:[~～–—至-]\s*(\d+))?\s*$/.exec(String(value ?? ''));
