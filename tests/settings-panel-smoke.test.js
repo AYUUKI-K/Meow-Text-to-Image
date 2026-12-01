@@ -22,7 +22,13 @@ test('actual extension startup, navigation, resource updates, source rollback an
  await page.goto(url+'/?settings-smoke');await page.locator('#miao-nai-menu').waitFor();await page.locator('#miao-nai-menu').click();await page.locator('.miao-settings').waitFor();
  const nav=page.locator('.miao-overview:visible, .miao-tabs:visible');
  for(const label of ['生成','配置','Vibe','资源','图库']){await nav.getByRole('button',{name:label,exact:true}).click();assert.ok(await page.locator('.miao-panel-body').isVisible());}
- await nav.getByRole('button',{name:'生成',exact:true}).click();await page.getByRole('checkbox',{name:'启用收藏提示词',exact:true}).check();await nav.getByRole('button',{name:'收藏',exact:true}).click();
+ await nav.getByRole('button',{name:'生成',exact:true}).click();
+ assert.equal(await page.getByRole('button',{name:'测试生图',exact:true}).count(),1);
+ await page.addStyleTag({content:'input[type=checkbox]:checked::before{content:"✓"} input[type=checkbox]:checked::after{content:"✓"}'});
+ const favoriteSwitch=page.getByRole('checkbox',{name:'启用收藏提示词',exact:true});
+ await favoriteSwitch.check();
+ assert.deepEqual(await favoriteSwitch.evaluate(input=>['::before','::after'].map(part=>getComputedStyle(input,part).content)),['none','none']);
+ await nav.getByRole('button',{name:'收藏',exact:true}).click();
  await nav.getByRole('button',{name:'资源',exact:true}).click();
  const source=page.getByRole('combobox',{name:'来源',exact:true});
  assert.equal(await source.inputValue(),'external');assert.deepEqual(await source.locator('option').evaluateAll(nodes=>nodes.map(node=>node.value)),['external','secondary']);

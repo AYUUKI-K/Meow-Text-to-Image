@@ -43,16 +43,55 @@ export function writeSwipeImage(message,swipe,slot,record){
     message.swipe_info??=[];message.swipe_info[swipe]??={};message.swipe_info[swipe].extra??={};
     (message.swipe_info[swipe].extra[ID]??={})[legacyKey]=structuredClone(record);
 }
-export async function saveImageFold(message,swipe,slot,previous,collapsed,saveChat){
-    const next={...previous};
+function writeImageFold(message,swipe,slot,record,collapsed){
+    const next={...record};
     if(collapsed)next.collapsed=true;else delete next.collapsed;
     writeSwipeImage(message,swipe,slot,next);
-    try{
-        if(await saveChat()===false)throw Error('酒馆未确认保存');
-    }catch{
-        if(readSwipeImage(message,swipe,slot)===next)writeSwipeImage(message,swipe,slot,previous);
-        throw Error('图片展开状态保存失败，请重试');
+}
+
+export function createImageFoldSaver({saveChat,isCurrent,onFailure}){
+    const pending=new Set();
+    let running=false;
+    async function flush(){
+        try{
+            while(pending.size){
+                const {chat}=pending.values().next().value;
+                const batch=[...pending].filter(entry=>entry.chat===chat).map(entry=>({
+                    entry,revision:entry.revision,collapsed:entry.collapsed,
+                }));
+                let saved=false,rolledBack=false;
+                try{if(isCurrent(chat))saved=(await saveChat())!==false;}catch{}
+                for(const {entry,revision,collapsed} of batch){
+                    if(saved)entry.confirmed=collapsed;
+                    // A tap during the request is already on screen and has
+                    // its own save to complete. Never undo it for an older request.
+                    if(revision!==entry.revision)continue;
+                    pending.delete(entry);
+                    if(saved)continue;
+                    const {message,swipe,slot,confirmed}=entry,latest=readSwipeImage(message,swipe,slot);
+                    if(latest&&(latest.collapsed===true)===collapsed&&collapsed!==confirmed){
+                        writeImageFold(message,swipe,slot,latest,confirmed);
+                        rolledBack=true;
+                    }
+                }
+                if(rolledBack&&isCurrent(chat))onFailure(Error('图片展开状态保存失败，请重试'));
+            }
+        }finally{running=false;}
     }
+    return ({chat,message,swipe,slot,record,collapsed})=>{
+        let entry=[...pending].find(entry=>entry.chat===chat&&entry.message===message&&entry.swipe===swipe&&entry.slot===slot);
+        if(!entry){
+            entry={chat,message,swipe,slot,confirmed:record.collapsed===true,revision:0};
+            pending.add(entry);
+        }
+        entry.collapsed=collapsed;
+        entry.revision++;
+        writeImageFold(message,swipe,slot,record,collapsed);
+        if(!running){
+            running=true;
+            setTimeout(flush,0);
+        }
+    };
 }
 export function moveSwipeImage(message,swipe,from,to,record){
     migrateSwipeImages(message);

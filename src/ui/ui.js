@@ -360,8 +360,8 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
             key.addEventListener('blur',()=>{if(!key.value&&directReady)key.value=mask;});
             const updateKeyState=async()=>{const revision=++keyRevision,status=await directKeyStatus();if(epoch!==renderEpoch||revision!==keyRevision)return;directReady=status.ready;keyState.textContent=directReady?'Key 已就绪':status.serverSaved?'需重新填写直连 Key':'未设置 Key';if(document.activeElement!==key&&(!key.value||key.value===mask))key.value=directReady?mask:'';};safe(updateKeyState)();root.onKeyChanged=safe(updateKeyState);
             const saveConnection=async(notify=true)=>{try{const input=key.value===mask?'':key.value.trim();if(custom)await saveCustomConnection({input,generationURL:generationURL.value,encodeURL:encodeURL.value,generationURLMode:generationURLMode.value,encodeURLMode:encodeURLMode.value,confirmCrossOrigin:confirmCustomVibeOrigin},{notify});else await saveKey(input,{notify});key.value='';}finally{await updateKeyState();}};
-            const actions=node('div',undefined,'miao-actions');connection.append(actions);action(actions,custom?'保存自定义连接':'保存密钥',saveConnection,true);action(actions,'实际测试生图（可能消耗额度）',async()=>{await commitPage();return testImage();});
-            connection.append(node('p','测试生图会实际调用当前接口，可能消耗额度。','miao-muted'));
+            const actions=node('div',undefined,'miao-actions');connection.append(actions);action(actions,custom?'保存自定义连接':'保存密钥',saveConnection,true);action(actions,'测试生图',async()=>{await commitPage();return testImage();});
+            connection.append(node('p','测试可能消耗额度。','miao-muted'));
             action(connection,'清除 Key',async()=>{await clearDirectKey();await updateKeyState();});
             commitPage=async()=>{if(custom||key.value.trim()&&key.value!==mask)await saveConnection(false);};
             const queue=section(account,'共享 Key 排队');
@@ -375,7 +375,7 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
         } else if(activeTab==='config') {
             const profiles=section(body,'编辑配置');profiles.classList.add('miao-profile-section');
             const strategy=section(body,'配置选择');strategy.classList.add('miao-profile-selection');body.insertBefore(strategy,profiles);
-            const selectionMode=field(strategy,'选择方式',settings.profileSelectionMode,value=>{settings.profileSelectionMode=value;save();render();},{options:[['single','单个配置'],['random','多个配置（每张图随机）']]});selectionMode.dataset.profileFocus='selection-mode';
+            const selectionMode=field(strategy,'选择方式',settings.profileSelectionMode,value=>{settings.profileSelectionMode=value;save();render();},{options:[['single','单个配置'],['random','随机配置']]});selectionMode.dataset.profileFocus='selection-mode';
             const multiple=settings.profileSelectionMode==='random';
             if(multiple){
                 strategy.append(node('p','每张图片从已选配置中随机使用一个。','miao-muted'));
@@ -531,8 +531,10 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
                             let model=vibeModelKeys[p.model]?p.model:'nai-diffusion-4-5-full',information=1;
                             field(grid,'编码模型',model,v=>model=v,{options:models.filter(([id])=>vibeModelKeys[id])});
                             const amount=field(grid,'信息提取量',information,v=>information=v,{type:'number'});amount.min='0';amount.max='1';amount.step='0.05';
-                            const encode=action(card,settings.naiConnection==='custom'?'在线编码并保存（可能消耗额度）':'编码并保存（2 Anlas）',async()=>{await encodeVibe({id:item.id,model,information});await refresh();});
+                            const custom=settings.naiConnection==='custom';
+                            const encode=action(card,'编码并保存',async()=>{await encodeVibe({id:item.id,model,information});await refresh();});
                             encode.disabled=!onlineEncodingAvailable(settings);
+                            if(!encode.disabled)summary.textContent+=custom?' · 编码可能消耗额度':' · 编码 2 Anlas';
                         }
                         action(card,'删除 Vibe',async()=>{if(await deleteVibe(item.id))await refresh();});list.append(card);
                     }

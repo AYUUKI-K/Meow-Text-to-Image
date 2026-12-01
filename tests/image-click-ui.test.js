@@ -35,7 +35,11 @@ test('chat images show tools first, enlarge on a later single click, and preserv
     message.swipes=[message.mes,'image###other swipe###'];
     message.miao_nai_image_swipes[1]={'body:0:other swipe':{url:'/fixture-image/square.svg'}};
     p.originalSaveChat=p.context.saveChat;
-    p.context.saveChat=async()=>{p.foldedSnapshot=JSON.stringify(message);};
+    p.foldSaves=0;
+    p.context.saveChat=async()=>{
+     p.foldedSnapshot=JSON.stringify(message);
+     if(++p.foldSaves===1)await new Promise(resolve=>p.releaseFoldSave=resolve);
+    };
    });
    await image.tap();await tools.getByRole('button',{name:'收起图片',exact:true}).click();
    const expand=page.getByRole('button',{name:'展开图片',exact:true});
@@ -44,6 +48,16 @@ test('chat images show tools first, enlarge on a later single click, and preserv
    const hitTarget=await expand.boundingBox(),chip=await expand.locator('.miao-image-expand-chip').boundingBox();
    assert.ok(hitTarget.height>=44&&chip.height<hitTarget.height&&hitTarget.width<140,'compact disclosure keeps a full mobile hit target');
    assert.equal(await image.count(),0,'a folded card must not load an image element');
+   await page.waitForFunction(()=>typeof window.preview.releaseFoldSave==='function');
+   await expand.press('Enter');
+   await image.waitFor();
+   assert.equal(await page.evaluate(()=>window.preview.foldSaves),1,'expanding must not wait for the previous save');
+   assert.equal(await viewer.count(),0);
+   await page.evaluate(()=>window.preview.releaseFoldSave());
+   await page.waitForFunction(()=>window.preview.foldSaves===2);
+   assert.equal(await page.evaluate(()=>JSON.parse(window.preview.foldedSnapshot).miao_nai_image_swipes[0]['body:0:scene'].collapsed),undefined);
+   await image.tap();await tools.getByRole('button',{name:'收起图片',exact:true}).click();
+   await expand.waitFor();await page.waitForFunction(()=>window.preview.foldSaves===3);
    const swipeTo=async id=>page.evaluate(async id=>{
     const p=window.preview,message=p.chat[0];
     message.swipe_id=id;message.mes=message.swipes[id];

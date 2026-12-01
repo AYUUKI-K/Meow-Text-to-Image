@@ -64,7 +64,7 @@ import {createResourceUpdater} from './src/resources/resource-updates.js';
 import {archiveContext,validateArchivePath,archiveImageURL,imageArchiveLocation,rememberImage,archiveItems} from './src/images/image-archives.js';
 import {createProfilePreviews,ensureProfileIds,sampleSignature,SAMPLE_PROMPT} from './src/profiles/profile-previews.js';
 import {downloadImageSelection,downloadLocalPNG,downloadBrowserBlob} from './src/images/downloads.js';
-import {blockSlot,promptIdentity,migrateSwipeImages,readSwipeImage,writeSwipeImage,saveImageFold,moveSwipeImage,swipeImageRecords,removeSwipeImages} from './src/chat/swipe-history.js';
+import {blockSlot,promptIdentity,migrateSwipeImages,readSwipeImage,writeSwipeImage,createImageFoldSaver,moveSwipeImage,swipeImageRecords,removeSwipeImages} from './src/chat/swipe-history.js';
 import { defaults, parseBodyBlocks, maskReasoning, renderedBlockRange, buildRequest, latestImageMessage, canAutoGenerate, validateFolder, imageDay, imageURL, normalizeProfile, delimiterPattern } from './src/core/core.js';
 
 await (window.__TAURITAVERN__?.ready??window.__TAURITAVERN_MAIN_READY__);
@@ -105,7 +105,6 @@ settings.endTag ??= '###';
 settings.pattern = delimiterPattern(settings.startTag,settings.endTag);
 const running=new Map();
 const cardBindings=new WeakMap();
-const foldingCards=new WeakMap();
 let chatObserver,chatRootObserver,observedChat;
 let queue=Promise.resolve(), streamActive=false, timer, autoScheduled=false, generationChat=null, settingsHost=null,imageToolsEpoch=0;
 let settingsPopup=null,pendingSettingsConfirm=null,autoSession=null,floatingDispose=()=>{},lastGestureReroll=0;
@@ -119,6 +118,10 @@ const enqueue=run=>{const job=queue.then(run);queue=job.catch(()=>{});return job
 const persistSettings=()=>persistHostSettings({saveNow:async()=>{const host=await import('../../../../script.js');return host.saveSettings();},source:ctx().eventSource,event:ctx().eventTypes.SETTINGS_UPDATED});
 const saveImageChat=()=>inStage('chat-save',async()=>{
     if(await ctx().saveChat()===false)throw Error('酒馆未确认保存');
+});
+const saveImageFold=createImageFoldSaver({
+    saveChat:()=>ctx().saveChat(),isCurrent:chat=>currentChat()===chat,
+    onFailure:error=>{renderAll();void errorPopup(error).catch(generationError);},
 });
 const favorites=createFavorites({settings,persist:persistSettings});
 const thumbnails=createThumbnails({fetchImage:url=>hostFetch(url),saveImage:saveBase64AsFile});
@@ -453,7 +456,7 @@ async function openChatImage(message,block,url){
         try{const latest=resolve(item),image=selectedChatImage(latest.message,latest.block);if(image?.url&&!image.deleted)item.url=image.url;}catch{}
     }});
 }
-function makeCard(message,block) {
+function makeCard(message,block,{eager=false}={}) {
     const key=identity(message,block), card=el('div',undefined,'miao-image-card');
     const cardChat=currentChat(),cardSwipe=message.swipe_id??0;
     card.dataset.theme=resolvedTheme();
@@ -471,34 +474,18 @@ function makeCard(message,block) {
     const actions=el('div',undefined,'miao-image-tools');actions.hidden=true;
     const button=(label,fn,parent=actions)=>{const b=el('button',label,'miao-button');b.type='button';if(label==='删除')bindButtonPress(b,()=>guard(fn)());else b.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();guard(fn)();});parent.append(b);return b;};
     const icon=(b,name)=>{b.prepend(interfaceIcon(name));return b;};
-    const setCollapsed=async value=>{
+    const setCollapsed=value=>{
         const live=liveMessage(message),slot=blockSlot(block);
         if(!card.isConnected||currentChat()!==cardChat||!live||(live.swipe_id??0)!==cardSwipe)return;
         const active=blocks(live).find(b=>blockSlot(b)===slot&&b.start===block.start&&b.raw===block.raw);
         const previous=active&&state(live,key);
         if(!previous||!imageVersions(previous).some(version=>version.url&&!version.deleted))return;
-        let busy=foldingCards.get(live);
-        if(!busy)foldingCards.set(live,busy=new Set());
-        if(busy.has(key))return;
-        busy.add(key);
         const control=card.querySelector('[data-fold-image]'),focused=document.activeElement===control;
-        if(control)control.disabled=true;
-        try{
-            await saveImageFold(live,cardSwipe,slot,previous,value,()=>ctx().saveChat());
-        }finally{
-            busy.delete(key);
-            const latest=cardChat===currentChat()&&(live.swipe_id??0)===cardSwipe&&ctx().chat.includes(live)&&
-                blocks(live).find(b=>blockSlot(b)===slot&&b.start===block.start&&b.raw===block.raw);
-            if(card.isConnected&&latest){
-                const replacement=makeCard(live,latest);
-                if(replacement.dataset.collapsed==='false'&&value)replacement.querySelector('.miao-image-tools').hidden=false;
-                card._cancelGesture?.();
-                card.replaceWith(replacement);
-                if(focused&&(document.activeElement===document.body||document.activeElement===control)){
-                    (replacement.querySelector('[data-fold-image="expand"]')||replacement.querySelector('img'))?.focus({preventScroll:true});
-                }
-            }else renderAll();
-        }
+        saveImageFold({chat:cardChat,message:live,swipe:cardSwipe,slot,record:previous,collapsed:value});
+        const replacement=makeCard(live,active,{eager:!value});
+        card._cancelGesture?.();
+        card.replaceWith(replacement);
+        if(focused)(replacement.querySelector('[data-fold-image="expand"]')||replacement.querySelector('img'))?.focus({preventScroll:true});
     };
     function foldButton(value,parent){
         const control=button(value?'收起':'展开图片',()=>setCollapsed(value),parent);
@@ -506,7 +493,6 @@ function makeCard(message,block) {
         control.classList.add(value?'miao-image-secondary-action':'miao-image-expand');
         control.setAttribute('aria-expanded',String(value));
         if(value)control.setAttribute('aria-label','收起图片');
-        control.disabled=!!foldingCards.get(message)?.has(key);
         if(value)icon(control,'compress');
         else{
             const chip=el('span','展开图片','miao-image-expand-chip');
@@ -517,7 +503,7 @@ function makeCard(message,block) {
     if(collapsed){
         foldButton(false,card);
     }else if(current?.url&&!current.deleted){
-        const image=el('img');image.alt='生成的剧情插图';bindImage(image,current.url,{lazy:true});image.draggable=false;image.tabIndex=0;image.setAttribute('role','button');
+        const image=el('img');image.alt='生成的剧情插图';bindImage(image,current.url,{lazy:!eager});image.draggable=false;image.tabIndex=0;image.setAttribute('role','button');
         const setRatio=(width,height)=>{if(width>0&&height>0&&Number.isFinite(width/height))card.style.setProperty('--miao-image-ratio',String(width/height));};
         setRatio(current.request?.width,current.request?.height);
         image.addEventListener('load',()=>setRatio(image.naturalWidth,image.naturalHeight));
@@ -574,7 +560,7 @@ function makeCard(message,block) {
         });
     }
     if(task){const progress=el('span',task.status,'miao-image-progress');progress.setAttribute('role','status');card.append(progress);}
-    card.dataset.status=String(selected)+':'+versions.map(v=>v.url+':'+!!v.deleted).join('|')+':'+(task?.status||'')+':'+(settings.rerollClicks===3?3:2)+':favorites='+favoritesEnabled(settings)+':collapsed='+collapsed+':folding='+!!foldingCards.get(message)?.has(key);
+    card.dataset.status=String(selected)+':'+versions.map(v=>v.url+':'+!!v.deleted).join('|')+':'+(task?.status||'')+':'+(settings.rerollClicks===3?3:2)+':favorites='+favoritesEnabled(settings)+':collapsed='+collapsed;
     card.append(actions);
     cardBindings.set(card,{message,block,controls:[...card.querySelectorAll('img,button')]});
     return card;
