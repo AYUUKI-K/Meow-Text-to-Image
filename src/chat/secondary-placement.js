@@ -72,7 +72,7 @@ export function drawingResponse(text, capture, options) {
   if (!text.trim()) return {drawings: [], errors: []};
   if (/<!DOCTYPE/i.test(text)) throw Error('请直接返回 <drawings> XML。');
   const sections = [...text.matchAll(/<drawings(?:\s[^<>]*)?>[\s\S]*?<\/drawings\s*>/g)];
-  if(sections.length!==1)throw Error('副 API 须返回一组完整的 <drawings>。');
+  if(sections.length!==1)throw Error('副API 返回的绘图格式不完整，缺少一组完整的 <drawings>。');
   const xml=sections[0][0].replace(/<!\[CDATA\[[\s\S]*?\]\]>|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g,
     value=>value==='&'?'&amp;':value);
   const parser = new DOMParser();

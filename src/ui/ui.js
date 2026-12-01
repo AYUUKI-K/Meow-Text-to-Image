@@ -148,7 +148,7 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
         action(actions,'保存文件',result.save);action(actions,'复制文件名',result.copy);parent.scrollIntoView({block:'nearest'});
     }
     async function chooseSecondaryModel(models,selected){
-        const title='选择副 API 模型',picker=node('section',undefined,'miao-model-picker');
+        const title='选择副API 模型',picker=node('section',undefined,'miao-model-picker');
         const search=node('input'),list=node('div',undefined,'miao-model-options');
         search.type='search';search.placeholder='搜索模型';search.setAttribute('aria-label','搜索模型');search.autocomplete='off';
         picker.append(node('h3',title),search,list);
@@ -182,7 +182,7 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
             try{await withPromptLock(()=>saveSecondaryPresets(next));}
             finally{paint();}
         };
-        const picker=field(presets,'当前副 API 预设','',safe(async()=>{
+        const picker=field(presets,'当前副API 预设','',safe(async()=>{
             await savePresetLibrary({...readSecondaryLibrary(settings),activeId:picker.value});
         }),{options:[]});
         const actions=node('div',undefined,'miao-actions');
@@ -193,12 +193,12 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
         const sent=node('details'),sentLabel=node('summary','最近发送 · 宏展开后'),sentContent=node('pre',undefined,'miao-capture-sample');
         sent.hidden=true;sent.append(sentLabel,sentContent);
         presets.append(actions,file,ready,messages,macros);
-        action(actions,'导入副 API 预设',()=>file.click());
+        action(actions,'导入副API 预设',()=>file.click());
         action(actions,'导出当前预设',async()=>showPreparedFile(ready,await exportSecondaryPreset(activeSecondaryPreset(readSecondaryLibrary(settings)))));
         file.onchange=safe(async()=>{
             const selected=file.files[0];file.value='';
             if(!selected)return;
-            if(selected.size>SECONDARY_PRESET_FILE_LIMIT)throw Error('副 API 预设文件过大');
+            if(selected.size>SECONDARY_PRESET_FILE_LIMIT)throw Error('副API 预设文件过大');
             const preset=readSecondaryPreset(await selected.text(),{fileName:selected.name});
             await savePresetLibrary(addSecondaryPreset(readSecondaryLibrary(settings),preset));
         });
@@ -321,13 +321,16 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
             const quiet=node('label',undefined,'miao-switch-row'),quietCheck=node('input');quietCheck.type='checkbox';quietCheck.checked=!!settings.hideNonErrorNotifications;quietCheck.onchange=()=>{settings.hideNonErrorNotifications=quietCheck.checked;save();};quiet.append(node('span','隐藏非报错通知'),quietCheck);interaction.append(quiet);
             field(interaction,'重新生图',String(settings.rerollClicks===3?3:2),v=>{settings.rerollClicks=Number(v);save();onChange();},{options:[['2','双击'],['3','三击']]});
             const main=section(preferences,'生成方式');
-            const secondary=secondaryEnabled(settings);
-            const modes=secondary?[['manual','三击悬浮球出词 · 点击生图'],['auto','回复后自动出图']]:
-                [['manual','手动 · 点击生图'],['auto','回复后生成'],['stream','流式生成']];
-            field(main,'生成模式',imageGenerationMode(settings),v=>{settings.mode=v;settings.enabled=true;save();onChange(true);render();},{options:modes});
+            const secondary=secondaryEnabled(settings),mode=imageGenerationMode(settings);
+            const modes=[['manual','手动生图'],['auto','回复后自动生图']];
+            if(!secondary)modes.push(['stream','流式生图']);
+            field(main,'生成模式',mode,v=>{settings.mode=v;settings.enabled=true;save();onChange(true);render();},{options:modes});
+            const manualGuide=secondary?'先三击悬浮球，为当前看到的 AI 回复写提示词，再点「生成插图」。':'回复里出现绘图提示词后，点楼层里的「生成插图」。';
+            const autoGuide=secondary?'正文写完后，副API 会先写提示词，插件再生图。':'回复写完后，插件会用这条回复里的绘图提示词生图。';
+            main.append(node('p',mode==='manual'?manualGuide:mode==='stream'?'回复还在输出时，写完整的绘图标签即可开始生图。':autoGuide,'miao-muted'));
             const retry=node('label',undefined,'miao-switch-row'),retryCheck=node('input');retryCheck.type='checkbox';retryCheck.checked=!!settings.autoRetryEnabled;retryCheck.onchange=()=>{settings.autoRetryEnabled=retryCheck.checked;save();};retry.append(node('span','遇到限流自动重试'),retryCheck);main.append(retry);
             main.append(node('p','仅 HTTP 429 限流允许重试，最多 3 次；其他错误不自动重试。','miao-muted'));
-            const connection=section(account,'连接 NovelAI');
+            const connection=section(account,'NovelAI 生图');
 
             const custom=settings.naiConnection==='custom',epoch=renderEpoch;
             field(connection,'连接方式',custom?'custom':'official',value=>{settings.naiConnection=value;settings.connectionRevision=(settings.connectionRevision||0)+1;save();render();},{options:[['official','官方 NovelAI'],['custom','自定义 NovelAI 兼容接口']]});
@@ -569,7 +572,13 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
                     render();
                 }
                 catch(error){source.value=selectedSource();onError(error);}finally{switching=false;source.disabled=false;}
-            },{options:[['external','主 API · 酒馆世界书／预设'],['secondary','副 API · 正文结束后出词']]});
+            },{options:[['external','主API（世界书）'],['secondary','副API']]});
+            const sourceHelp=node('p',secondaryEnabled(settings)
+                ?'酒馆写完正文后，另一个接口根据正文写绘图提示词。'
+                :'启用绘图世界书，让酒馆当前的聊天模型在回复里一起写绘图提示词。','miao-muted');
+            sourceHelp.id='miao-prompt-source-help';
+            source.setAttribute('aria-describedby',sourceHelp.id);
+            resources.append(sourceHelp);
             const rules=section(body,'出图规则');
             const count=field(rules,'正文图张数',options.count.text,()=>{});
             count.placeholder='例如 2 或 2~3';
@@ -596,13 +605,13 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
             }
             count.onchange=safe(commitRules);orientation.onchange=safe(commitRules);
             if(secondaryEnabled(settings)){
-                const api=section(body,'副 API（OpenAI 兼容）'),connection=settings.secondaryTagAPI||{};
-                const url=field(api,'副 API 地址',connection.url,()=>{},{wide:true});
+                const api=section(body,'副API 连接'),connection=settings.secondaryTagAPI||{};
+                const url=field(api,'副API 地址',connection.url,()=>{},{wide:true});
                 url.placeholder='https://example.com/v1/chat/completions';
-                const model=field(api,'副 API 模型',connection.model,()=>{});
-                const key=field(api,'副 API Key','',()=>{},{wide:true});
+                const model=field(api,'副API 模型',connection.model,()=>{});
+                const key=field(api,'副API Key','',()=>{},{wide:true});
                 key.autocomplete='off';key.autocapitalize='none';key.spellcheck=false;
-                const remember=field(api,'副 API Key 保存',connection.remember!==false?'device':'page',()=>{},{options:[['page','当前标签页'],['device','此设备']]});
+                const remember=field(api,'副API Key 保存',connection.remember!==false?'device':'page',()=>{},{options:[['page','当前标签页'],['device','此设备']]});
                 const status=node('p',undefined,'miao-notice');status.setAttribute('role','status');api.append(status);
                 url.addEventListener('input',()=>{key.placeholder='';});
                 const refreshKeyStatus=async()=>{
@@ -610,8 +619,8 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
                     let message,available=false;
                     try{
                         available=await secondaryKeyAvailable();
-                        message=available?'副 API 已配置':saved?.url?'当前浏览器缺少副 API Key，请重新填写并保存。':'请填写地址、模型和 Key 后保存。';
-                    }catch{message='无法读取此设备保存的副 API Key。';}
+                        message=available?'副API 已配置':saved?.url?'当前浏览器缺少副API Key，请重新填写并保存。':'请填写地址、模型和 Key 后保存。';
+                    }catch{message='无法读取此设备保存的副API Key。';}
                     if(settings.secondaryTagAPI===saved){
                         status.textContent=message;
                         if(url.value.trim()===(saved?.url??''))key.placeholder=available?'已保存，留空沿用':'';
@@ -643,7 +652,7 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
                         await refreshKeyStatus();
                     });
                 };
-                action(actions,'保存副 API',async()=>{await commitRules();await saveAPI();render();},true);
+                action(actions,'保存副API',async()=>{await commitRules();await saveAPI();render();},true);
                 const roles=section(body,'当前存档的角色 tag');
                 let roleSnapshot,commitRoles;
                 refreshRoleScope=(snapshot=readRoleBindings())=>{

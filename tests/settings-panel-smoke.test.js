@@ -24,6 +24,8 @@ test('actual extension startup, navigation, resource updates, source rollback an
  for(const label of ['生成','配置','Vibe','资源','图库']){await nav.getByRole('button',{name:label,exact:true}).click();assert.ok(await page.locator('.miao-panel-body').isVisible());}
  await nav.getByRole('button',{name:'生成',exact:true}).click();
  assert.equal(await page.getByRole('button',{name:'测试生图',exact:true}).count(),1);
+ assert.deepEqual(await page.getByRole('combobox',{name:'生成模式',exact:true}).locator('option').allTextContents(),
+  ['手动生图','回复后自动生图','流式生图']);
  await page.addStyleTag({content:'input[type=checkbox]:checked::before{content:"✓"} input[type=checkbox]:checked::after{content:"✓"}'});
  const favoriteSwitch=page.getByRole('checkbox',{name:'启用收藏提示词',exact:true});
  await favoriteSwitch.check();
@@ -32,6 +34,8 @@ test('actual extension startup, navigation, resource updates, source rollback an
  await nav.getByRole('button',{name:'资源',exact:true}).click();
  const source=page.getByRole('combobox',{name:'来源',exact:true});
  assert.equal(await source.inputValue(),'external');assert.deepEqual(await source.locator('option').evaluateAll(nodes=>nodes.map(node=>node.value)),['external','secondary']);
+ assert.deepEqual(await source.locator('option').allTextContents(),['主API（世界书）','副API']);
+ assert.match(await page.locator('#miao-prompt-source-help').textContent(),/酒馆当前的聊天模型在回复里一起写绘图提示词/);
  assert.deepEqual(await page.locator('.miao-panel-body h3').allTextContents(),['提示词来源','出图规则','捕捉标签','世界书与正则','基础配置','世界书选开']);assert.equal(await page.locator('.miao-prompt-tree').count(),0);
  const previousWorld='[喵喵]文生图 2.2.3',currentWorld=WORLD_NAME;
  await page.evaluate(async previousWorld=>{
@@ -96,10 +100,16 @@ test('actual extension startup, navigation, resource updates, source rollback an
  await page.evaluate(()=>window.preview.failSettingsSave=false);
  await errorPopup.locator('.popup-controls button').click();
  await source.selectOption('secondary');
- await page.getByRole('textbox',{name:'副 API 地址',exact:true}).waitFor();
+ await page.getByRole('textbox',{name:'副API 地址',exact:true}).waitFor();
+ assert.match(await page.locator('#miao-prompt-source-help').textContent(),/酒馆写完正文后，另一个接口/);
  assert.equal(await page.evaluate(()=>window.preview.settings.tagSource),'secondary');
  assert.equal(await start.inputValue(),'custom###');
  assert.equal(await page.getByRole('button',{name:'保存酒馆宏',exact:true}).count(),0);
+ await nav.getByRole('button',{name:'生成',exact:true}).click();
+ assert.deepEqual(await page.getByRole('combobox',{name:'生成模式',exact:true}).locator('option').allTextContents(),
+  ['手动生图','回复后自动生图']);
+ assert.ok(await page.getByText(/三击悬浮球.*再点「生成插图」/).isVisible());
+ await nav.getByRole('button',{name:'资源',exact:true}).click();
  await source.selectOption('external');
  await persona.waitFor();
  assert.equal(await persona.inputValue(),'{{user}} FIXTURE_PERSONA');

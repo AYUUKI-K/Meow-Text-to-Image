@@ -68,6 +68,6 @@ export async function saveSecondaryUpdate(message,swipe,plan,{readImage,saveChat
         if(ownsSwipe)swipes[swipe]=oldSwipe;
         if(nextTags&&readSecondaryTags(message,swipe)===nextTags)writeSecondaryTags(message,swipe,plan.previousTags);
         if(ownsBody||ownsSwipe)for(const {from,to,record} of moves)moveSwipeImage(message,swipe,to,from,record);
-        throw Error('副 API 已返回 tag，但保存聊天失败');
+        throw Error('副API 已返回提示词，但保存聊天失败');
     }
 }

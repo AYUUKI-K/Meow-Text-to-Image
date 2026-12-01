@@ -704,7 +704,7 @@ async function savePromptConfig(next){
 }
 let savingSecondarySettings=false;
 async function saveSecondarySettings(source,values,library){
-    if(savingSecondarySettings)throw Error('副 API 设置正在保存');
+    if(savingSecondarySettings)throw Error('副API 设置正在保存');
     savingSecondarySettings=true;
     const previous=settings.tagSource,previousConnection=settings.secondaryTagAPI;
     const previousLibrary=settings.secondaryTagPresets;
@@ -715,7 +715,7 @@ async function saveSecondarySettings(source,values,library){
             const next=secondaryConnection(values),vault=secondaryVault(next.url);
             delete next.maxTags;
             const previousKey=await vault.get(),input=values.key.trim(),key=input||previousKey;
-            if(!key)throw Error('请填写此副 API 地址的 Key');
+            if(!key)throw Error('请填写此副API 地址的 Key');
             const {persistent}=await vault.status();
             if(!input&&persistent&&previousConnection?.url===next.url&&previousConnection.remember===next.remember)next.remember=true;
             await vault.set(key,next.remember);
@@ -1159,7 +1159,7 @@ async function extractVisibleReplyTags(){
     if(!settings.enabled||!manualSecondaryGeneration(settings))return;
     const host=ctx(),viewport=window.visualViewport;
     const message=visibleAssistantMessage(host.chat,document.getElementById('chat'),viewport?.offsetTop??0,viewport?.height??window.innerHeight);
-    if(!message){notices.info('请滚动到要出词的 AI 楼层','喵喵文生图');return;}
+    if(!message){notices.info('请滚动到要生成绘图提示词的 AI 回复','喵喵文生图');return;}
     const index=host.chat.indexOf(message),processor=host.streamingProcessor;
     const text=message.mes?.trim();
     if(!text||text==='...'||(processor?.messageId===index&&processor.isFinished===false)||
@@ -1167,10 +1167,10 @@ async function extractVisibleReplyTags(){
         notices.info('请等待本楼回复完成','喵喵文生图');return;
     }
     if(secondaryJob&&!secondaryJob.controller.signal.aborted){
-        notices.info('副 API 正在出词，请稍候','喵喵文生图');return;
+        notices.info('副API 正在生成绘图提示词','喵喵文生图');return;
     }
     if(blocks(message).length){notices.info('本楼已有绘图提示词','喵喵文生图');return;}
-    if(!settings.secondaryTagAPI)throw Error('请在「资源」页配置副 API');
+    if(!settings.secondaryTagAPI)throw Error('请在「资源」页配置副API');
     await runSecondaryTags(message,{manual:true});
 }
 async function autoLatest() {
@@ -1214,7 +1214,7 @@ async function secondaryPromptText(host,message,preset){
             try{
                 if(typeof getRegexedStringBatchAsync==='function')return await getRegexedStringBatchAsync(requests);
                 return requests.map(({rawString,placement,params})=>getRegexedString(rawString,placement,params));
-            }catch{throw Error('副 API 应用酒馆正则失败，请检查启用的规则');}
+            }catch{throw Error('副API 应用酒馆正则失败，请检查启用的规则');}
         },
     });
     return {...result,values:{...result.values,...profiles}};
@@ -1263,7 +1263,7 @@ async function runSecondaryTags(message,{manual=false}={}){
     const job={controller,message,swipe,current,manual};
     secondaryJob=job;
     renderAll();
-    const timeout=setTimeout(()=>controller.abort(Error('副 API 出词超过 150 秒')),150000);
+    const timeout=setTimeout(()=>controller.abort(Error('副API 生成提示词超时')),150000);
     const cancelled=new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(controller.signal.reason),{once:true}));
     try{
         const roleTags=roleList(binding.text);
@@ -1280,7 +1280,7 @@ async function runSecondaryTags(message,{manual=false}={}){
             if(!body)throw Error('应用酒馆正则后没有可用正文，请检查出站正则');
             const key=await secondaryVault(connection.url).get();
             if(!current()||controller.signal.aborted)return;
-            if(!key)throw Error('请在「资源」页保存副 API Key');
+            if(!key)throw Error('请在「资源」页保存副API Key');
             const world=secondaryWorldInfo.get(message);
             values.世界书触发=()=>world?.chat===chat&&world.swipe===swipe&&world.text===text?world.content:'';
             const macros={
@@ -1312,7 +1312,7 @@ async function runSecondaryTags(message,{manual=false}={}){
                 if(inline&&!anchors.paragraphs.length&&remaining>0)throw Error('出站正则处理后的正文无法对应到存档段落');
                 return;
             }
-            notices.info('副 API 正在生成绘图 tag…','喵喵文生图');
+            notices.info('副API 正在生成绘图提示词…','喵喵文生图');
             const tags=await requestSecondaryTags({...connection,maxTags:count.max,preset,capture,output:requestOutput},key,prepared.text,{
                 signal:controller.signal,macros,roleTags,
                 onPrepared:messages=>{
@@ -1330,14 +1330,14 @@ async function runSecondaryTags(message,{manual=false}={}){
             catch(error){roleError??=error;return false;}
         });
         if(!tags.length&&roleError)throw roleError;
-        if(roleError)notices.warning(`已跳过使用未知角色调用的图。${roleError.message}`,'副 API 出词');
+        if(roleError)notices.warning(`已跳过使用未知角色调用的图。${roleError.message}`,'副API 出词');
         const {anchors,count}=returned;
         const previousTags=readSecondaryTags(message,swipe);
         const plan=planSecondaryUpdate({
             text,drawings:tags,anchors,count,pattern:settings.pattern,format:reasoningFormat(),originalBlocks:initialBlocks,previousTags,
         });
         if(!plan.inserted.length&&!plan.sidecar.length){
-            if(inline)throw Error('副 API 未返回可回填或保留的绘图 tag');
+            if(inline)throw Error('副API 未返回可用的绘图提示词');
             return;
         }
         expectedText=plan.text;
@@ -1351,12 +1351,12 @@ async function runSecondaryTags(message,{manual=false}={}){
         if(plan.inserted.length)await refreshSecondaryMessage(message);
         if(!current())return;
         if(inline){
-            if(plan.inserted.length)notices.success(manual?'提示词已写入，点「生成插图」出图':`已写入 ${plan.inserted.length} 个绘图 tag`,'喵喵文生图');
-            if(plan.sidecar.length)notices.warning(`${plan.sidecar.length} 个提示词已保留在本楼出图卡片`,'副 API 出词');
-            if(plan.skipped)notices.warning(`${plan.skipped} 个 tag 段号无效、重复或超过张数上限，已跳过。`,'副 API 出词');
-            else if(plan.ordinary<count.min)notices.warning(`副 API 只返回了 ${plan.ordinary} 张正文图，本轮至少请求了 ${count.min} 张。`,'副 API 出词');
-            if(output.title&&plan.missingTitles)notices.warning(`${plan.missingTitles} 张图的副 API 返回缺少小标题。`,'副 API 出词');
-        }else notices.success(manual?'提示词已写入，点「生成插图」出图':`已生成 ${plan.sidecar.length} 个绘图 tag`,'喵喵文生图');
+            if(plan.inserted.length)notices.success(manual?'提示词已写入，点「生成插图」即可生图':`已写入 ${plan.inserted.length} 个绘图提示词`,'喵喵文生图');
+            if(plan.sidecar.length)notices.warning(`${plan.sidecar.length} 个提示词未定位到段落，已保留在本楼出图卡片。`,'副API');
+            if(plan.skipped)notices.warning(`已跳过 ${plan.skipped} 个提示词：段号无效、重复或超过张数上限。`,'副API');
+            else if(plan.ordinary<count.min)notices.warning(`副API 返回了 ${plan.ordinary} 张正文图的提示词，少于要求的 ${count.min} 张。`,'副API');
+            if(output.title&&plan.missingTitles)notices.warning(`副API 返回的 ${plan.missingTitles} 个提示词缺少小标题。`,'副API');
+        }else notices.success(manual?'提示词已写入，点「生成插图」即可生图':`已生成 ${plan.sidecar.length} 个绘图提示词`,'喵喵文生图');
         if(!manual&&!controller.signal.aborted){
             for(const {block,egg} of plan.inserted)generate(message,block,{automatic:true,egg:settings.eggProfileEnabled&&egg});
             if(plan.sidecar.length){
@@ -1368,7 +1368,7 @@ async function runSecondaryTags(message,{manual=false}={}){
             }
         }
     }catch(error){
-        if(current()&&error?.name!=='AbortError')notices.error(error.message||'副 API 出词失败','副 API 出词失败',{escapeHtml:true});
+        if(current()&&error?.name!=='AbortError')notices.error(error.message||'副API 生成提示词失败','副API 生成提示词失败',{escapeHtml:true});
     }finally{
         clearTimeout(timeout);
         if(secondaryJob===job)secondaryJob=null;

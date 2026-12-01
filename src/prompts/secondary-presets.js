@@ -14,14 +14,14 @@ const keepLegacyCopy = preset => legacyPlacementName.test(preset.name)
 function normalizePreset(preset) {
     const name = typeof preset?.name === 'string' ? preset.name.trim().slice(0, 80) : '';
     if (Array.isArray(preset?.entries)) {
-        if (!name || !preset.entries.length || preset.entries.length > 1000) throw Error('副 API 预设条目无效');
+        if (!name || !preset.entries.length || preset.entries.length > 1000) throw Error('副API 预设条目无效');
         const entries = preset.entries.map(entry => {
             const {name, role, content, enabled, when} = entry ?? {};
             if (typeof name !== 'string' || typeof content !== 'string' ||
                 !['system', 'user', 'assistant', null].includes(role) ||
                 (when !== undefined && when !== 'nsfw') ||
                 typeof enabled !== 'boolean' || enabled && content.trim() && !role) {
-                throw Error('副 API 预设含无效条目');
+                throw Error('副API 预设含无效条目');
             }
             return {name, role, content, enabled, ...(when ? {when} : {})};
         });
@@ -33,7 +33,7 @@ function normalizePreset(preset) {
         return {name, entries};
     }
     const instructions = typeof preset?.instructions === 'string' ? preset.instructions.trim() : '';
-    if (!name || !instructions || instructions.length > 100000) throw Error('副 API 预设须有名称和有效指令');
+    if (!name || !instructions || instructions.length > 100000) throw Error('副API 预设须有名称和有效指令');
     const bodyTemplate = preset.bodyTemplate ?? replySlot;
     if (typeof bodyTemplate !== 'string' || bodyTemplate.length > 4000 || bodyTemplate.split(replySlot).length !== 2) {
         throw Error('正文模板须包含且仅包含一个 {{正文}}');
@@ -64,22 +64,22 @@ function readTavernPreset(data, fileName) {
 }
 
 export function readSecondaryPreset(text, {fileName = ''} = {}) {
-    if (text.length > SECONDARY_PRESET_FILE_LIMIT) throw Error('副 API 预设文件过大');
+    if (text.length > SECONDARY_PRESET_FILE_LIMIT) throw Error('副API 预设文件过大');
     let preset;
     try { preset = JSON.parse(text.replace(/^\uFEFF/, '')); }
-    catch { throw Error('副 API 预设须为有效的 JSON 文件'); }
+    catch { throw Error('副API 预设须为有效的 JSON 文件'); }
     if (preset?.type === type && (preset.version === 1 || preset.version === 2)) {
-        if (preset.version === 2 && !Array.isArray(preset.entries)) throw Error('副 API 预设缺少条目');
+        if (preset.version === 2 && !Array.isArray(preset.entries)) throw Error('副API 预设缺少条目');
         return normalizePreset(preset);
     }
     if (Array.isArray(preset?.prompts) && Array.isArray(preset.prompt_order)) return readTavernPreset(preset, fileName);
-    throw Error('请选择喵喵文生图副 API 预设或酒馆预设 JSON');
+    throw Error('请选择喵喵文生图副API 预设或酒馆预设 JSON');
 }
 
 export function secondaryPresetFile(preset) {
     const data = {type, version: preset.entries ? 2 : 1, ...normalizePreset(preset)};
     const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
-    if (blob.size > SECONDARY_PRESET_FILE_LIMIT) throw Error('副 API 预设文件过大');
+    if (blob.size > SECONDARY_PRESET_FILE_LIMIT) throw Error('副API 预设文件过大');
     const suffix = preset.id === defaultId ? '-electronic-ghost' : '';
     return {blob, name: `meow-tag-preset${suffix}.json`};
 }
@@ -100,7 +100,7 @@ export function addSecondaryPreset(library, input) {
     if (serialized === JSON.stringify(normalizePreset(bundledDefault))) return {...library, activeId:defaultId};
     const index = library.imports.findIndex(item => JSON.stringify(normalizePreset(item)) === serialized);
     if (index >= 0) return {...library, activeId: `import-${index}`};
-    if (library.imports.length >= 50) throw Error('最多可导入 50 份副 API 预设');
+    if (library.imports.length >= 50) throw Error('最多可导入 50 份副API 预设');
     return {...library, activeId: `import-${library.imports.length}`, imports: [...library.imports, preset]};
 }
 

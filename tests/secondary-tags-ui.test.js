@@ -45,14 +45,14 @@ test('updating the extension keeps device and tab keys available after reloading
             });
             await page.locator('#miao-nai-menu').click();
             await page.locator('.miao-overview').getByRole('button',{name:'资源',exact:true}).click();
-            const persistence=page.getByRole('combobox',{name:'副 API Key 保存',exact:true});
+            const persistence=page.getByRole('combobox',{name:'副API Key 保存',exact:true});
             assert.equal(await persistence.inputValue(),'device');
             await persistence.selectOption(remember);
-            await page.getByRole('textbox',{name:'副 API 地址',exact:true}).fill('https://key-update.invalid/v1');
-            await page.getByRole('textbox',{name:'副 API 模型',exact:true}).fill('fixture');
-            await page.getByLabel('副 API Key',{exact:true}).fill('fixture-secondary-key');
-            await page.getByRole('button',{name:'保存副 API',exact:true}).click();
-            await page.getByText('副 API 已配置',{exact:true}).waitFor();
+            await page.getByRole('textbox',{name:'副API 地址',exact:true}).fill('https://key-update.invalid/v1');
+            await page.getByRole('textbox',{name:'副API 模型',exact:true}).fill('fixture');
+            await page.getByLabel('副API Key',{exact:true}).fill('fixture-secondary-key');
+            await page.getByRole('button',{name:'保存副API',exact:true}).click();
+            await page.getByText('副API 已配置',{exact:true}).waitFor();
             await page.evaluate(legacy=>{
                 const p=window.preview;
                 if(legacy)p.settings.secondaryTagAPI.remember=false;
@@ -68,11 +68,11 @@ test('updating the extension keeps device and tab keys available after reloading
             await page.reload();
             await page.locator('#miao-nai-menu').click();
             await page.locator('.miao-overview').getByRole('button',{name:'资源',exact:true}).click();
-            await page.getByText('副 API 已配置',{exact:true}).waitFor();
-            assert.equal(await page.getByLabel('副 API Key',{exact:true}).inputValue(),'');
-            assert.equal(await page.getByLabel('副 API Key',{exact:true}).getAttribute('placeholder'),'已保存，留空沿用');
+            await page.getByText('副API 已配置',{exact:true}).waitFor();
+            assert.equal(await page.getByLabel('副API Key',{exact:true}).inputValue(),'');
+            assert.equal(await page.getByLabel('副API Key',{exact:true}).getAttribute('placeholder'),'已保存，留空沿用');
             assert.equal(await persistence.inputValue(),mode==='legacy-device'?'page':remember);
-            if(mode==='legacy-device')await page.getByRole('textbox',{name:'副 API 模型',exact:true}).fill('fixture-new-model');
+            if(mode==='legacy-device')await page.getByRole('textbox',{name:'副API 模型',exact:true}).fill('fixture-new-model');
             await page.getByRole('button',{name:'保存',exact:true}).click();
             await page.getByRole('button',{name:'已保存',exact:true}).waitFor();
             assert.equal(await persistence.inputValue(),remember);
@@ -139,7 +139,7 @@ test('the secondary tag API sees only completed reply text and saves tags to the
             await nav.getByRole('button',{name:'资源',exact:true}).click();
             await page.getByRole('combobox',{name:'来源',exact:true}).selectOption('secondary');
             await page.waitForFunction(()=>window.preview.settings.tagSource==='secondary');
-            const presetPicker=page.getByRole('combobox',{name:'当前副 API 预设',exact:true});
+            const presetPicker=page.getByRole('combobox',{name:'当前副API 预设',exact:true});
             assert.equal(await presetPicker.inputValue(),'electronic-ghost');
             assert.equal(await presetPicker.locator('option').count(),1);
             assert.equal(await presetPicker.locator('option').first().textContent(),'电子幽灵1.10（默认）');
@@ -166,13 +166,13 @@ test('the secondary tag API sees only completed reply text and saves tags to the
             assert.equal(await messages.locator('details[open] pre').textContent(),bodyTemplate);
             assert.equal(await exportButton.isEnabled(),true);
             assert.equal(requests.length,0,'previewing a preset must not call the secondary API');
-            await page.getByRole('textbox',{name:'副 API 地址',exact:true}).fill('https://tag-fixture.invalid/v1');
-            const modelInput=page.getByRole('textbox',{name:'副 API 模型',exact:true});
-            const keyInput=page.getByRole('textbox',{name:'副 API Key',exact:true});
+            await page.getByRole('textbox',{name:'副API 地址',exact:true}).fill('https://tag-fixture.invalid/v1');
+            const modelInput=page.getByRole('textbox',{name:'副API 模型',exact:true});
+            const keyInput=page.getByRole('textbox',{name:'副API Key',exact:true});
             await keyInput.fill('fixture-secondary-key');
             assert.equal(await keyInput.getAttribute('type'),'text');
             assert.equal(await modelInput.inputValue(),'');
-            const chooser=page.getByRole('dialog',{name:'选择副 API 模型',exact:true});
+            const chooser=page.getByRole('dialog',{name:'选择副API 模型',exact:true});
             await page.getByRole('button',{name:'获取模型',exact:true}).click();
             await chooser.getByRole('searchbox',{name:'搜索模型',exact:true}).fill('fixture-model');
             assert.equal(await chooser.getByRole('button',{name:'fixture-other',exact:true}).count(),0);
@@ -187,16 +187,16 @@ test('the secondary tag API sees only completed reply text and saves tags to the
             await input.setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(fixture))});
             await page.getByText(/发送前展开：.*\{\{getvar::对象\}\}/).waitFor();
             assert.equal(await presetPicker.inputValue(),'import-1');
-            if(tt)await page.getByRole('button',{name:'保存副 API',exact:true}).click();
+            if(tt)await page.getByRole('button',{name:'保存副API',exact:true}).click();
             else await page.getByRole('button',{name:'保存',exact:true}).click();
             await page.waitForFunction(()=>!!window.preview.settings.secondaryTagAPI);
-            await page.getByText('副 API 已配置',{exact:true}).waitFor();
+            await page.getByText('副API 已配置',{exact:true}).waitFor();
             assert.ok(!(await page.evaluate(()=>JSON.stringify(window.preview.settings))).includes('fixture-secondary-key'));
             assert.equal(await keyInput.inputValue(),'');
             if(!tt){
                 const save=page.locator('.miao-save-button');
                 await page.getByRole('button',{name:'已保存',exact:true}).waitFor();
-                assert.equal(await page.getByRole('textbox',{name:'副 API 地址',exact:true}).inputValue(),endpoint);
+                assert.equal(await page.getByRole('textbox',{name:'副API 地址',exact:true}).inputValue(),endpoint);
                 const saved=await page.evaluateHandle(()=>window.preview.settings.secondaryTagAPI);
                 const saves=await page.evaluate(()=>window.preview.settingsSaves);
                 await save.click();
@@ -291,8 +291,8 @@ test('the secondary tag API sees only completed reply text and saves tags to the
             assert.equal(requests[0].auth,'Bearer fixture-secondary-key');
             assert.equal(requests[0].body.model,'fixture-model');
             assert.equal(requests[0].body.stream,false);
-            assert.equal(await page.evaluate(()=>window.miaoTestToasts.some(item=>item.type==='info'&&item.message.includes('正在生成绘图 tag'))),true);
-            assert.equal(await page.evaluate(()=>window.miaoTestToasts.some(item=>item.type==='success'&&item.message.includes('已生成 1 个绘图 tag'))),true);
+            assert.equal(await page.evaluate(()=>window.miaoTestToasts.some(item=>item.type==='info'&&item.message.includes('正在生成绘图提示词'))),true);
+            assert.equal(await page.evaluate(()=>window.miaoTestToasts.some(item=>item.type==='success'&&item.message.includes('已生成 1 个绘图提示词'))),true);
             assert.equal(requests[0].body.messages[0].content,'FIXTURE_DIRECTOR 猫');
             assert.deepEqual(requests[0].body.messages.at(-1),{role:'user',content:'<剧情原文>\n画面：猫跳上窗台。\n</剧情原文>\n猫和花\n\n角色：历史素材。\n\n用户：Earlier filtered text\nEarlier filtered text\nGarden lore'});
             assert.doesNotMatch(requests[0].body.messages.map(message=>message.content).join('\n'),/\$角色名\$|当前存档的角色绑定表/);
@@ -486,10 +486,10 @@ test('manual secondary gestures extract the visible floor and only the image but
             ]};
             await page.locator('[data-miao-secondary-preset-import]').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(fixture))});
             await page.getByText('格式 · system',{exact:true}).waitFor();
-            await page.getByRole('textbox',{name:'副 API 地址',exact:true}).fill('https://draw-fixture.invalid/v1');
-            await page.getByRole('textbox',{name:'副 API 模型',exact:true}).fill('fixture');
-            await page.getByLabel('副 API Key',{exact:true}).fill('fixture-key');
-            await page.getByRole('button',{name:'保存副 API',exact:true}).click();
+            await page.getByRole('textbox',{name:'副API 地址',exact:true}).fill('https://draw-fixture.invalid/v1');
+            await page.getByRole('textbox',{name:'副API 模型',exact:true}).fill('fixture');
+            await page.getByLabel('副API Key',{exact:true}).fill('fixture-key');
+            await page.getByRole('button',{name:'保存副API',exact:true}).click();
             await page.waitForFunction(()=>Boolean(window.preview.settings.secondaryTagAPI));
             await page.getByRole('textbox',{name:'起始标签',exact:true}).fill('START-FIG');
             await page.getByRole('textbox',{name:'结束标签',exact:true}).fill('END-FIG');
@@ -567,7 +567,7 @@ test('manual secondary gestures extract the visible floor and only the image but
             const tapBall=()=>tt?ball.tap():ball.click();
             const tripleTap=async()=>{await tapBall();await tapBall();await tapBall();};
             await ball.waitFor();
-            assert.match(await ball.getAttribute('aria-label'),/三击为当前 AI 楼层出词/);
+            assert.match(await ball.getAttribute('aria-label'),/三击为当前 AI 回复生成绘图提示词/);
             await tapBall();await tapBall();await page.waitForTimeout(420);
             assert.equal(requests.length,0,'manual mode waits for three taps');
             assert.equal(await page.evaluate(()=>window.preview.calls.length),0);
@@ -601,7 +601,7 @@ test('manual secondary gestures extract the visible floor and only the image but
             assert.doesNotMatch(placed,/其他存档角色/);
             assert.equal(await page.evaluate(()=>window.miaoTestToasts.some(t=>t.type==='warning'&&t.message.includes('未知角色调用'))),true);
             assert.deepEqual([original,updated],['另一条分支',placed]);
-            assert.equal(await page.evaluate(()=>window.miaoTestToasts.some(t=>t.type==='warning'&&t.message.includes('1 张图的副 API 返回缺少小标题'))),true);
+            assert.equal(await page.evaluate(()=>window.miaoTestToasts.some(t=>t.type==='warning'&&t.message.includes('1 个提示词缺少小标题'))),true);
             const repairedTitle=await page.evaluate(async()=>{
                 const {drawingResponse}=await import('/scripts/extensions/third-party/test/src/chat/secondary-placement.js');
                 return drawingResponse('<drawings><draw after="P01"><title>✦·雨 & 灯·(>_<)·✦</title><tags>START-FIG umbrella END-FIG</tags></draw></drawings>',

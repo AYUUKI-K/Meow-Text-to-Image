@@ -27,7 +27,7 @@ export function createFloatingEntry({settings,save,open,reroll=()=>{},extractVis
     if(!settings.floatingEntry&&!extractVisibleTags)return ()=>{};
     const doubleReroll=settings.mode!=='manual'&&settings.floatingReroll;
     const clicks=extractVisibleTags?3:doubleReroll?2:0;
-    const shortcut=extractVisibleTags?'三击为当前 AI 楼层出词':doubleReroll?'双击生成最新楼层所有图片':'';
+    const shortcut=extractVisibleTags?'三击为当前 AI 回复生成绘图提示词':doubleReroll?'双击生成最新楼层所有图片':'';
     const button=documentImpl.createElement('button');button.id='miao-nai-floating';button.type='button';
     button.className='miao-floating-entry';button.innerHTML=icon;button.setAttribute('aria-label',['喵喵文生图：单击打开设置',shortcut].filter(Boolean).join('，'));button.title=['单击设置',shortcut,'拖动调整位置'].filter(Boolean).join(' · ');
     if(settings.floatingIconType==='fontawesome'&&validFontAwesomeIcon(settings.floatingIcon))button.replaceChildren(fontAwesomeElement(settings.floatingIcon,documentImpl));

@@ -28,7 +28,7 @@ export async function runProfileSelectionPreview({p,wait,draw}){
         toggle('启用 Vibe').click();check(!document.querySelector('.miao-vibe-choices')&&JSON.stringify(p.settings.profiles[0].vibes)===bindings,'关闭后隐藏区域并保留候选');
         await go('生成');check(!document.querySelector('.miao-settings').textContent.includes('已记住'),'Key 状态移除已记住文案');
         set('API Key','fixture-placeholder-key');action('保存密钥').click();await settle(()=>document.querySelector('[role=status]')?.textContent==='Key 已就绪');
-        check(document.querySelector('[role=status]').previousElementSibling.querySelector('h3').textContent==='连接 NovelAI','唯一 Key 状态位于整个连接区块下方');
+        check(document.querySelector('[role=status]').previousElementSibling.querySelector('h3').textContent==='NovelAI 生图','唯一 Key 状态位于整个连接区块下方');
         const initialKey=document.querySelector('[role=status]').textContent;action('测试连接').click();await wait();check(document.querySelector('[role=status]').textContent===initialKey,'队列测试不覆盖 Key 状态');
         await close();
         document.querySelector('[mesid="3"] .miao-image-card button:last-child').click();await wait();
