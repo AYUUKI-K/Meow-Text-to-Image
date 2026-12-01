@@ -18,6 +18,8 @@ publicFiles.add('src/prompts/electronic-ghost.js');
 publicFiles.add('src/prompts/electronic-ghost-tags.js');
 publicFiles.add('src/chat/secondary-placement.js');
 publicFiles.add('src/chat/secondary-application.js');
+publicFiles.add('src/resources/tavern-resources.js');
+publicFiles.add('src/ui/interface-icons.js');
 publicFiles.add('src/chat/visible-message.js');
 publicFiles.add('src/prompts/drawing-options.js');
 publicFiles.add('src/chat/secondary-tags.js');

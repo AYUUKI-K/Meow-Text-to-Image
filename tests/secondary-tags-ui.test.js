@@ -329,7 +329,8 @@ test('the secondary tag API sees only completed reply text and saves tags to the
                 assert.deepEqual(await operations.evaluate(grid=>{
                     const top=grid.firstElementChild.getBoundingClientRect().top;
                     return [...grid.children].filter(button=>button.getBoundingClientRect().top===top).map(button=>button.textContent);
-                }),['提示词','收藏提示词','下载','放大']);
+                }),['提示词','收藏','下载','放大']);
+                assert.ok(await operations.getByRole('button',{name:'收起图片',exact:true}).isVisible());
 
                 // Switching to another swipe while a request is in flight discards the old response.
                 hold=true;

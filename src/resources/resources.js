@@ -31,8 +31,11 @@ export function filterDrawingWorldEntries(lists, configuredWorld) {
 }
 
 const validEntries=book=>book&&book.entries&&typeof book.entries==='object'&&!Array.isArray(book.entries)&&Object.values(book.entries).every(entry=>entry&&typeof entry==='object'&&!Array.isArray(entry));
+export function validateWorldBook(book){
+    if(!validEntries(book))throw Error('世界书需要有效的 entries 字段');
+}
 export function mergeWorldEntries(existing,incoming,{preserveMacros=false,preserveOptions=false}={}){
-    if(!validEntries(incoming)||!validEntries(existing))throw Error('世界书需要有效的 entries 字段');
+    validateWorldBook(incoming);validateWorldBook(existing);
     const entries=structuredClone(existing.entries);
     for(const source of Object.values(incoming.entries)){
         const title=String(source.comment||'').trim();
@@ -53,9 +56,13 @@ export function mergeWorldEntries(existing,incoming,{preserveMacros=false,preser
     return preserveMacros?preserveWorldMacros(existing,merged):merged;
 }
 const regexFamily=name=>/^喵喵文生图[1-4]-/.test(name||'')?name.replace(/-\d{4}$/,''):null;
-export function mergeRegexRules(existing,incoming,makeId=randomId){
+export function validateRegexRules(incoming){
     const list=Array.isArray(incoming)?incoming:[incoming];
     for(const rule of list)if(!rule||typeof rule.findRegex!=='string'||!rule.findRegex||typeof rule.replaceString!=='string')throw Error('不是有效的酒馆正则文件');
+    return list;
+}
+export function mergeRegexRules(existing,incoming,makeId=randomId){
+    const list=validateRegexRules(incoming);
     let merged=structuredClone(existing);
     for(const rule of list){
         const family=regexFamily(rule.scriptName);

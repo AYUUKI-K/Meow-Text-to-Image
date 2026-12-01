@@ -18,6 +18,9 @@ test('settings home and dragging preserve drafts and leave the chat interactive 
    await page.evaluate(()=>{window.preview.settings.promptFavoritesEnabled=true;const probe=document.createElement('button');probe.id='chat-probe';probe.textContent='聊天测试';probe.style='position:fixed;left:8px;bottom:8px;z-index:1';probe.onclick=()=>window.chatProbeClicked=true;document.body.append(probe);});
    await page.locator('#miao-nai-menu').click();await page.locator('.miao-settings[data-section=overview]').waitFor();
    assert.equal(await page.locator('.miao-settings-window').getAttribute('aria-modal'),'false');
+   assert.equal(await page.getByRole('button',{name:'返回主页',exact:true}).count(),0);
+   assert.equal(await page.locator('.miao-overview > svg').count(),0);
+   assert.equal(await page.locator('.miao-overview-row svg[aria-hidden=true]').count(),6);
    assert.equal(await page.locator('.miao-overview-row').count(),6);assert.equal(await page.locator('.miao-home-summary,.miao-home-tip').count(),0);assert.equal(await page.locator('.miao-window-grip').count(),1);assert.equal(await page.locator('.miao-window-toggle,.miao-window-logo').count(),0);
    const handle=page.locator('.miao-window-handle'),rect=await handle.boundingBox();
    await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);await page.mouse.down();await page.mouse.move(18,22,{steps:8});await page.mouse.up();
@@ -36,7 +39,9 @@ test('settings home and dragging preserve drafts and leave the chat interactive 
     const metrics=await page.locator('.miao-panel-body').evaluate(element=>({height:element.clientHeight,overflow:element.scrollWidth-element.clientWidth}));assert.ok(metrics.height>100);assert.ok(metrics.overflow<=1);
    }
    for(const width of [320,375,430,1280]){
-    await page.setViewportSize({width,height:780});if(tt)await page.getByRole('button',{name:'返回主页',exact:true}).tap();else await page.getByRole('button',{name:'返回主页',exact:true}).click();
+    await page.setViewportSize({width,height:780});
+    const back=page.getByRole('button',{name:'返回主页',exact:true});
+    if(await back.isVisible()){if(tt)await back.tap();else await back.click();}
     await page.waitForFunction(()=>{const r=document.querySelector('.miao-settings-window').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;});
     assert.ok(await page.locator('.miao-panel-body').evaluate(element=>element.scrollWidth<=element.clientWidth+1));
     assert.ok(await page.locator('.miao-overview-copy strong').evaluateAll(elements=>elements.every(element=>element.getBoundingClientRect().height<28&&element.scrollWidth<=element.clientWidth+1)),'home entry labels must not become vertical');

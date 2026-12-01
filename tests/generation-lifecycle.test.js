@@ -24,6 +24,13 @@ test('preparation cancellation and clock expiry discard results even before the 
  const pending=prepareGeneration(()=>new Promise(()=>{}),{signal:controller.signal});controller.abort();await assert.rejects(pending,/已取消/);
  let now=0;await assert.rejects(prepareGeneration(async()=>{now=21000;return 'late';},{now:()=>now}),/准备超时/);
 });
+test('an already cancelled preparation rejects once without starting work',async()=>{
+ const controller=new AbortController();controller.abort();
+ let prepared=false;
+ await assert.rejects(prepareGeneration(()=>{prepared=true;},{signal:controller.signal}),/已取消/);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(prepared,false);
+});
 test('a pause after asynchronous validation is rechecked at the synchronous fetch boundary',async()=>{
  let now=0,sent=0;const q=new LeaseQueue({now:()=>now});
  await assert.rejects(runWithQueue({twoPhase:false,url:'https://fixture.invalid',keyHash,now:()=>now,generationTimeoutMs:30000,requestJSON:dispatch(q),generate:controls=>sendPrepared({source:'nai-generation',send:()=>{sent++;}}, {...controls,beforeSend:async()=>{const budget=await controls.beforeSend();now=30001;return budget;}})}),/未发送/);

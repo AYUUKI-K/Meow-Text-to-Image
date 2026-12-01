@@ -1,9 +1,7 @@
-import {worldOptions,patchWorldOptions} from './src/resources/world-options.js';
 import {planHistoryCleanup,isProtectedHistoryImage} from './src/images/image-cleanup.js';
 import {createErrorView} from './src/ui/error-view.js';
 import {summarizeError} from './src/platform/error-summary.js';
 import {defaultPromptSettings,migrateExternalPromptSettings,migratePromptSettings} from './src/prompts/prompt-settings.js';
-import {worldMacros,patchWorldMacros} from './src/resources/world-macros.js';
 import {selectGenerationProfile,reconcileProfileSelection,eggDialogueLanguage} from './src/profiles/profile-selection.js';
 import {parseGenerationBody,selectEggBlock,generationCandidates,createEggMarkerCache} from './src/profiles/easter-egg-selection.js';
 import {prepareGeneration,sendPrepared} from './src/generation/generation-lifecycle.js';
@@ -23,6 +21,7 @@ import {createNotifications} from './src/ui/notifications.js';
 import {createQueueTransport} from './src/queue/queue-network.js';
 import {hostFetch} from './src/platform/host-fetch.js';
 import {bindButtonPress} from './src/ui/button-press.js';
+import {interfaceIcon} from './src/ui/interface-icons.js';
 import {checkedFetch,inStage,errorTitle,redactErrorText} from './src/platform/request-errors.js';
 import {prepareImageExport} from './src/images/image-export.js';
 import {createImagePresentation} from './src/images/image-presentation.js';
@@ -45,7 +44,8 @@ import * as hostUtils from '../../../utils.js';
 import {bindImageGesture,createFloatingEntry,bindImageZoom} from './src/ui/interactions.js';
 import {persistHostSettings} from './src/platform/settings-save.js';
 import {createPromptTranslator} from './src/prompts/translation.js';
-import {mergeWorldEntries,mergeRegexRules,bundledWorldTargets,migrateWorldBindings,filterDrawingWorldEntries} from './src/resources/resources.js';
+import {filterDrawingWorldEntries} from './src/resources/resources.js';
+import {createTavernResources} from './src/resources/tavern-resources.js';
 import { writeSecret, SECRET_KEYS } from '../../../secrets.js';
 import { getCurrentUserHandle } from '../../../user.js';
 import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
@@ -64,7 +64,7 @@ import {createResourceUpdater} from './src/resources/resource-updates.js';
 import {archiveContext,validateArchivePath,archiveImageURL,imageArchiveLocation,rememberImage,archiveItems} from './src/images/image-archives.js';
 import {createProfilePreviews,ensureProfileIds,sampleSignature,SAMPLE_PROMPT} from './src/profiles/profile-previews.js';
 import {downloadImageSelection,downloadLocalPNG,downloadBrowserBlob} from './src/images/downloads.js';
-import {blockSlot,promptIdentity,migrateSwipeImages,readSwipeImage,writeSwipeImage,moveSwipeImage,swipeImageRecords,removeSwipeImages} from './src/chat/swipe-history.js';
+import {blockSlot,promptIdentity,migrateSwipeImages,readSwipeImage,writeSwipeImage,saveImageFold,moveSwipeImage,swipeImageRecords,removeSwipeImages} from './src/chat/swipe-history.js';
 import { defaults, parseBodyBlocks, maskReasoning, renderedBlockRange, buildRequest, latestImageMessage, canAutoGenerate, validateFolder, imageDay, imageURL, normalizeProfile, delimiterPattern } from './src/core/core.js';
 
 await (window.__TAURITAVERN__?.ready??window.__TAURITAVERN_MAIN_READY__);
@@ -105,7 +105,8 @@ settings.endTag ??= '###';
 settings.pattern = delimiterPattern(settings.startTag,settings.endTag);
 const running=new Map();
 const cardBindings=new WeakMap();
-let chatObserver,chatRootObserver,observedChat,imageSaves=0;
+const foldingCards=new WeakMap();
+let chatObserver,chatRootObserver,observedChat;
 let queue=Promise.resolve(), streamActive=false, timer, autoScheduled=false, generationChat=null, settingsHost=null,imageToolsEpoch=0;
 let settingsPopup=null,pendingSettingsConfirm=null,autoSession=null,floatingDispose=()=>{},lastGestureReroll=0;
 let secondarySession=null,secondaryJob=null;
@@ -116,6 +117,9 @@ const save=()=>ctx().saveSettingsDebounced();
 if(generationOptionsMigrated||connectionMigrated||generationModeMigrated)ctx().saveSettingsDebounced();
 const enqueue=run=>{const job=queue.then(run);queue=job.catch(()=>{});return job;};
 const persistSettings=()=>persistHostSettings({saveNow:async()=>{const host=await import('../../../../script.js');return host.saveSettings();},source:ctx().eventSource,event:ctx().eventTypes.SETTINGS_UPDATED});
+const saveImageChat=()=>inStage('chat-save',async()=>{
+    if(await ctx().saveChat()===false)throw Error('酒馆未确认保存');
+});
 const favorites=createFavorites({settings,persist:persistSettings});
 const thumbnails=createThumbnails({fetchImage:url=>hostFetch(url),saveImage:saveBase64AsFile});
 const imagePresentation=createImagePresentation({fetchImage:hostFetch});
@@ -134,6 +138,19 @@ const eggMarkerCache=createEggMarkerCache({
     read:async()=>secondaryEnabled(settings)?configuredEggMarker()||'':(await readWorldMacroSettings()).macros
         .findLast(m=>m.scope==='setvar'&&m.name==='彩蛋标签')?.value||'',
     key:()=>secondaryEnabled(settings)?JSON.stringify(['secondary',configuredEggMarker()]):JSON.stringify(['world',settings.world,wi.world_names]),
+});
+const {worldName:resourceWorldName,readWorldMacroSettings,saveWorldMacroSettings,readWorldOptions,saveWorldOptions,
+    installWorld,installRegex,installDefaults,restoreResourceChatBinding}=createTavernResources({
+    settings,worlds:wi,regex:regexEngine,context:ctx,updater:resourceUpdater,save,persist:persistSettings,
+    onWorldChanged:()=>eggMarkerCache.invalidate(),
+    onCharacterWorldChanged:(oldNames,name)=>{
+        const select=document.getElementById('character_world');
+        if(select&&oldNames.includes(select.value))select.value=name;
+    },
+    onPackApplied:name=>{
+        renderAll();
+        notices.success(`${name} 与正则已更新，原宏和开关已保留`,'资源更新');
+    },
 });
 const profilePreviews=createProfilePreviews({profiles:()=>settings.profiles,library:()=>settings.vibeLibrary,prompt:()=>settings.samplePrompt,onQueued:()=>notices.info('例图已加入生图队列','喵喵文生图'),enqueue,generate:requestImage,saveImage:(data,scope)=>saveGeneratedImage(data,scope.folder,`sample-${Date.now()}-${randomId()}`),persist:persistSettings,onChange:()=>settingsHost?.dispatchEvent(new Event('miao-profile-previews')),onError:error=>generationError(error)});
 const directUser=getCurrentUserHandle(),directVault=createKeyVault(directUser);
@@ -349,7 +366,7 @@ function tagEditor(message,block){
         if(block.secondary)writeSecondaryTags(live,swipe,updatedTags);
         else{live.mes=next.text;if(live.swipes)live.swipes[swipe]=next.text;}
         moveSwipeImage(live,swipe,blockSlot(block),blockSlot(next.block),record);
-        try{await inStage('chat-save',()=>ctx().saveChat());}
+        try{await saveImageChat();}
         catch(error){
             if(block.secondary&&readSecondaryTags(live,swipe)===updatedTags){
                 writeSecondaryTags(live,swipe,oldTags);moveSwipeImage(live,swipe,blockSlot(next.block),blockSlot(block),record);
@@ -368,7 +385,7 @@ function tagEditor(message,block){
 }
 function startGeneration(message,block,{automatic=false,egg=false,requiresFinalEggTag=false}={}) {
     message=liveMessage(message);if(!message)throw Error('原楼层已切换，请重新点击当前图片');
-    const key=identity(message,block), chat=currentChat(), taskId=generationIdentity(message,block,chat);
+    const chat=currentChat(),taskId=generationIdentity(message,block,chat);
     const existing=running.get(taskId)||taskFor(message,block);if(existing)return existing.promise;
     const {profile,profileId,profileName,source:profileSource}=selectGenerationProfile(settings,{egg});
     requiresFinalEggTag=profileSource==='egg'&&requiresFinalEggTag;
@@ -376,10 +393,15 @@ function startGeneration(message,block,{automatic=false,egg=false,requiresFinalE
     request.vibes=selectVibes(profile,settings.vibeLibrary);
     const storage={root:validateFolder(settings.folder),context:archiveContext(ctx())};
     if(autoSession?.chat===chat)autoSession.attempted.add(taskId);
-    const task={profileId,profileName,profileSource,requiresFinalEggTag,profile,request,blockStart:block.start,blockRaw:block.raw,status:'排队中',...generationOptions(settings),message,key,chat,messageIndex:ctx().chat.indexOf(message),name:message.name,is_user:!!message.is_user,is_system:!!message.is_system,swipe:message.swipe_id??0,prompt:promptIdentity(block.prompt),secondary:!!block.secondary,occurrence:matchingBlocks(blocks(message),block).findIndex(b=>b.start===block.start),previousRecord:state(message,key),toolsEpoch:imageToolsEpoch};
+    const task={
+        ...generationOptions(settings),message,chat,requiresFinalEggTag,status:'排队中',toolsEpoch:imageToolsEpoch,
+        swipe:message.swipe_id??0,blockStart:block.start,blockRaw:block.raw,prompt:promptIdentity(block.prompt),
+        secondary:!!block.secondary,occurrence:matchingBlocks(blocks(message),block).findIndex(b=>b.start===block.start),
+        messageIndex:ctx().chat.indexOf(message),name:message.name,is_user:!!message.is_user,is_system:!!message.is_system,
+    };
     const waiting=running.size>0||settings.cloudQueue;running.set(taskId,task);renderAll();
     if(waiting)notices.info('已加入生图队列','喵喵文生图');
-    queue=queue.then(async()=>{
+    const run=async()=>{
         let target=taskTarget(task);if((automatic&&!settings.enabled)||!target)return;
         if(automatic && !canAutoGenerate(ctx().chat,target.message,settings.mode,streamActive))return;
         const folder=storage.root;
@@ -389,21 +411,23 @@ function startGeneration(message,block,{automatic=false,egg=false,requiresFinalE
         if(rememberImage(settings.imageArchive,url,storage.context,location.href))save();
         // Switching swipes does not invalidate an image already being generated.
         target=taskTarget(task,true);if(!target) { notices.info('图片已保存，但原消息已删除或修改：'+url); return; }
-        writeSwipeImage(target.message,task.swipe,blockSlot(target.block),appendImageVersion(task.previousRecord,{url,request,tagPrompt:block.prompt,profileId,profileName,archive:storage.context,created:Date.now()}));
+        const targetSlot=blockSlot(target.block),record=state(target.message,`${task.swipe}:${targetSlot}`);
+        writeSwipeImage(target.message,task.swipe,targetSlot,appendImageVersion(record,{url,request,tagPrompt:block.prompt,profileId,profileName,archive:storage.context,created:Date.now()}));
         // Show the result before waiting for ST's chat-save request.
         if(running.get(taskId)===task)running.delete(taskId);renderAll();
-        if(task.previousRecord&&task.toolsEpoch===imageToolsEpoch&&(target.message.swipe_id??0)===task.swipe){
+        if(record&&task.toolsEpoch===imageToolsEpoch&&(target.message.swipe_id??0)===task.swipe){
             const root=document.querySelector(`#chat .mes[mesid="${ctx().chat.indexOf(target.message)}"] .mes_text`);
             const card=[...(root?.querySelectorAll('.miao-image-card')||[])].find(n=>n.dataset.miaoKey===identity(target.message,target.block));
             if(card)card.querySelector('.miao-image-tools').hidden=false;
         }
-        imageSaves++;try{await inStage('chat-save',()=>ctx().saveChat());}finally{imageSaves--;}
+        await saveImageChat();
         notices.success('生图完成','喵喵文生图');
-    }).catch(error=>{
-        task.status='失败，点击重试'; task.error=String(error.message||error);
-        generationError(error);
-    }).finally(()=>{if(running.get(taskId)===task)running.delete(taskId);renderAll();});
-    task.promise=queue;return task.promise;
+    };
+    task.promise=enqueue(()=>run().catch(generationError).finally(()=>{
+        if(running.get(taskId)===task)running.delete(taskId);
+        renderAll();
+    }));
+    return task.promise;
 }
 function selectedChatImage(message,block){
     const record=state(message,identity(message,block)),versions=imageVersions(record),wanted=Math.min(record?.selected??versions.length-1,versions.length-1);
@@ -431,6 +455,7 @@ async function openChatImage(message,block,url){
 }
 function makeCard(message,block) {
     const key=identity(message,block), card=el('div',undefined,'miao-image-card');
+    const cardChat=currentChat(),cardSwipe=message.swipe_id??0;
     card.dataset.theme=resolvedTheme();
     card.dataset.miaoKey=key;
     card.dataset.miaoPrompt=promptIdentity(block.prompt);
@@ -441,9 +466,57 @@ function makeCard(message,block) {
     const record=state(message,key);
     const task=taskFor(message,block);
     const versions=imageVersions(record),wanted=Math.min(record?.selected??versions.length-1,versions.length-1),selected=versions[wanted]?.deleted?versions.findLastIndex(v=>!v.deleted):wanted,current=versions[selected];
+    const collapsed=!!current?.url&&!current.deleted&&record?.collapsed===true;
+    card.dataset.collapsed=String(collapsed);
     const actions=el('div',undefined,'miao-image-tools');actions.hidden=true;
     const button=(label,fn,parent=actions)=>{const b=el('button',label,'miao-button');b.type='button';if(label==='删除')bindButtonPress(b,()=>guard(fn)());else b.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();guard(fn)();});parent.append(b);return b;};
-    if(current?.url&&!current.deleted){
+    const icon=(b,name)=>{b.prepend(interfaceIcon(name));return b;};
+    const setCollapsed=async value=>{
+        const live=liveMessage(message),slot=blockSlot(block);
+        if(!card.isConnected||currentChat()!==cardChat||!live||(live.swipe_id??0)!==cardSwipe)return;
+        const active=blocks(live).find(b=>blockSlot(b)===slot&&b.start===block.start&&b.raw===block.raw);
+        const previous=active&&state(live,key);
+        if(!previous||!imageVersions(previous).some(version=>version.url&&!version.deleted))return;
+        let busy=foldingCards.get(live);
+        if(!busy)foldingCards.set(live,busy=new Set());
+        if(busy.has(key))return;
+        busy.add(key);
+        const control=card.querySelector('[data-fold-image]'),focused=document.activeElement===control;
+        if(control)control.disabled=true;
+        try{
+            await saveImageFold(live,cardSwipe,slot,previous,value,()=>ctx().saveChat());
+        }finally{
+            busy.delete(key);
+            const latest=cardChat===currentChat()&&(live.swipe_id??0)===cardSwipe&&ctx().chat.includes(live)&&
+                blocks(live).find(b=>blockSlot(b)===slot&&b.start===block.start&&b.raw===block.raw);
+            if(card.isConnected&&latest){
+                const replacement=makeCard(live,latest);
+                if(replacement.dataset.collapsed==='false'&&value)replacement.querySelector('.miao-image-tools').hidden=false;
+                card._cancelGesture?.();
+                card.replaceWith(replacement);
+                if(focused&&(document.activeElement===document.body||document.activeElement===control)){
+                    (replacement.querySelector('[data-fold-image="expand"]')||replacement.querySelector('img'))?.focus({preventScroll:true});
+                }
+            }else renderAll();
+        }
+    };
+    function foldButton(value,parent){
+        const control=button(value?'收起':'展开图片',()=>setCollapsed(value),parent);
+        control.dataset.foldImage=value?'collapse':'expand';
+        control.classList.add(value?'miao-image-secondary-action':'miao-image-expand');
+        control.setAttribute('aria-expanded',String(value));
+        if(value)control.setAttribute('aria-label','收起图片');
+        control.disabled=!!foldingCards.get(message)?.has(key);
+        if(value)icon(control,'compress');
+        else{
+            const chip=el('span','展开图片','miao-image-expand-chip');
+            chip.append(interfaceIcon('chevron-down'));control.replaceChildren(chip);
+        }
+        return control;
+    }
+    if(collapsed){
+        foldButton(false,card);
+    }else if(current?.url&&!current.deleted){
         const image=el('img');image.alt='生成的剧情插图';bindImage(image,current.url,{lazy:true});image.draggable=false;image.tabIndex=0;image.setAttribute('role','button');
         const setRatio=(width,height)=>{if(width>0&&height>0&&Number.isFinite(width/height))card.style.setProperty('--miao-image-ratio',String(width/height));};
         setRatio(current.request?.width,current.request?.height);
@@ -453,7 +526,7 @@ function makeCard(message,block) {
         const activateImage=()=>{if(actions.hidden)actions.hidden=false;else guard(()=>openChatImage(message,block,current.url))();};
         const cancelGesture=bindImageGesture(image,{getClicks:()=>settings.rerollClicks===3?3:2,
             onSingle:()=>{if(image.isConnected&&image.dataset.toolsEpoch===String(imageToolsEpoch))activateImage();},
-            onReroll:()=>{const now=Date.now();if(task||now-lastGestureReroll<900)return;lastGestureReroll=now;actions.hidden=true;guard(()=>generate(message,block))();}});
+            onReroll:()=>{const now=Date.now();if(!image.isConnected||task||now-lastGestureReroll<900)return;lastGestureReroll=now;actions.hidden=true;guard(()=>generate(message,block))();}});
         image.addEventListener('pointerdown',()=>{image.dataset.toolsEpoch=String(imageToolsEpoch);});
         image.addEventListener('click',()=>{image.dataset.toolsEpoch??=String(imageToolsEpoch);});
         card._cancelGesture=cancelGesture;
@@ -470,23 +543,26 @@ function makeCard(message,block) {
                 const currentKey=identity(currentMessage,currentBlock),live=state(currentMessage,currentKey);if(!live||!selectImageVersion(live,offset))return;
                 writeSwipeImage(currentMessage,currentMessage.swipe_id??0,blockSlot(currentBlock),live);
                 const replacement=makeCard(currentMessage,currentBlock);replacement.querySelector('.miao-image-tools').hidden=false;
-                card.replaceWith(replacement);await ctx().saveChat();
+                card._cancelGesture?.();card.replaceWith(replacement);await ctx().saveChat();
             };
             const prev=button('‹',()=>switchTo(-1),navigation);prev.setAttribute('aria-label','上一张');prev.title='上一张';
             const count=el('span',`${available.findIndex(item=>item.index===selected)+1} / ${available.length}`,'miao-version-count');count.setAttribute('aria-live','polite');navigation.append(count);
             const next=button('›',()=>switchTo(1),navigation);next.setAttribute('aria-label','下一张');next.title='下一张';
         }
         const operations=el('div',undefined,'miao-image-operations');actions.append(operations);
-        button('提示词',()=>showPrompt(current.tagPrompt??block.prompt,current.request?.vibes,current.profileName,false,true,tagEditor(message,block)),operations).setAttribute('aria-label','查看提示词');
-        if(favoritesEnabled(settings))button('收藏提示词',()=>openSettings('favorites',draftFromImage(current.url,current.tagPrompt??block.prompt,current.profileName)),operations).setAttribute('aria-label','收藏提示词与例图');
-        button('下载',()=>downloadImage(current.url),operations).setAttribute('aria-label','下载图片');button('放大',()=>openChatImage(message,block,current.url),operations).setAttribute('aria-label','放大查看');
+        operations.dataset.favorites=String(favoritesEnabled(settings));
+        icon(button('提示词',()=>showPrompt(current.tagPrompt??block.prompt,current.request?.vibes,current.profileName,false,true,tagEditor(message,block)),operations),'align-left').setAttribute('aria-label','查看提示词');
+        if(favoritesEnabled(settings))icon(button('收藏',()=>openSettings('favorites',draftFromImage(current.url,current.tagPrompt??block.prompt,current.profileName)),operations),'bookmark').setAttribute('aria-label','收藏提示词与例图');
+        icon(button('下载',()=>downloadImage(current.url),operations),'download').setAttribute('aria-label','下载图片');
+        icon(button('放大',()=>openChatImage(message,block,current.url),operations),'expand').setAttribute('aria-label','放大查看');
+        foldButton(true,operations);
         const remove=button('删除',async()=>{
             if(remove.disabled)return;remove.disabled=true;
             try{
                 const {folder,name}=imageArchiveLocation(current.url,location.href);await deleteImages(folder,[name]);
             }catch(error){notices.error(String(error.message||error),'删除失败',{escapeHtml:true});}
             finally{remove.disabled=false;}
-        },operations);remove.setAttribute('aria-label','删除当前图');remove.title='删除当前图';
+        },operations);icon(remove,'trash-can');remove.classList.add('miao-image-secondary-action','miao-image-delete');remove.setAttribute('aria-label','删除当前图');remove.title='删除当前图';
     }else if(!task){
         if(favoritesEnabled(settings))actions.classList.add('miao-empty-tools');
         actions.hidden=false;button(task?.status||'生成插图',()=>generate(message,block)).disabled=!!task;
@@ -498,7 +574,7 @@ function makeCard(message,block) {
         });
     }
     if(task){const progress=el('span',task.status,'miao-image-progress');progress.setAttribute('role','status');card.append(progress);}
-    card.dataset.status=String(selected)+':'+versions.map(v=>v.url+':'+!!v.deleted).join('|')+':'+(task?.status||'')+':'+(settings.rerollClicks===3?3:2)+':favorites='+favoritesEnabled(settings);
+    card.dataset.status=String(selected)+':'+versions.map(v=>v.url+':'+!!v.deleted).join('|')+':'+(task?.status||'')+':'+(settings.rerollClicks===3?3:2)+':favorites='+favoritesEnabled(settings)+':collapsed='+collapsed+':folding='+!!foldingCards.get(message)?.has(key);
     card.append(actions);
     cardBindings.set(card,{message,block,controls:[...card.querySelectorAll('img,button')]});
     return card;
@@ -608,12 +684,12 @@ function renderAll() {
                 const sameVersion=old.querySelector('.miao-version-count')?.textContent===card.querySelector('.miao-version-count')?.textContent;
                 if(old.dataset.status!==card.dataset.status||old.dataset.miaoKey!==card.dataset.miaoKey||!boundHere||!sameImage||!sameVersion){
                     if(old.querySelector('img')&&!old.querySelector('.miao-image-tools')?.hidden&&card.querySelector('img'))card.querySelector('.miao-image-tools').hidden=false;
-                    old.replaceWith(card);
+                    old._cancelGesture?.();old.replaceWith(card);
                 }
             } else if(block.secondary)root.append(card);
             else replaceLiteral(root,block.raw,card,message,block);
         }
-        for(const old of existing)if(!used.has(old))old.remove();
+        for(const old of existing)if(!used.has(old)){old._cancelGesture?.();old.remove();}
     });
     }finally{observeChat();}
 }
@@ -673,106 +749,9 @@ async function saveSecondarySettings(source,values,library){
         throw error;
     }finally{savingSecondarySettings=false;}
 }
-async function installWorld(file,{targetName,activate=true,existing,preserveMacros=false}={}) {
-    const data=JSON.parse(await file.text());if(!data.entries)throw new Error('世界书需要 entries 字段');
-    const name=targetName||file.name.replace(/\.json$/i,'');
-    const previous=existing??(wi.world_names.includes(name)?await wi.loadWorldInfo(name):{entries:{}});
-    if(!previous)throw Error('无法读取原世界书，请重试');
-    const merged=mergeWorldEntries(previous,data,{preserveMacros});
-    const response=await fetch('/api/worldinfo/edit',{method:'POST',headers:ctx().getRequestHeaders(),body:JSON.stringify({name,data:merged})});
-    if(!response.ok)throw Error(`世界书更新失败：HTTP ${response.status}`);
-    wi.worldInfoCache?.set(name,merged);await wi.updateWorldInfoList();
-    if(!wi.world_names.includes(name))throw new Error('世界书列表刷新失败');
-    if(ctx().eventTypes.WORLDINFO_UPDATED)await ctx().eventSource.emit(ctx().eventTypes.WORLDINFO_UPDATED,name,merged);
-    if(activate&&!wi.selected_world_info.includes(name))wi.onWorldInfoChange({state:'on',silent:'true'},name);
-    settings.world=name;eggMarkerCache.invalidate();save();
-}
-function resourceWorldName(){return [settings.world,...bundledWorldTargets(wi.world_names,settings.world)].find(name=>name&&wi.world_names.includes(name));}
-async function readWorldBook(world=resourceWorldName()){
-    if(!world)return {world:'',book:{entries:{}}};
-    wi.worldInfoCache?.delete(world);const book=await wi.loadWorldInfo(world);
-    if(!book)throw Error('无法读取世界书，请重新读取');return {world,book};
-}
-async function writeWorldBook(world,book){
-    await checkedFetch('world-save','/api/worldinfo/edit',{method:'POST',headers:ctx().getRequestHeaders(),body:JSON.stringify({name:world,data:book})},{fetchImpl:hostFetch});
-    wi.worldInfoCache?.set(world,book);await wi.updateWorldInfoList();
-    if(!wi.world_names.includes(world))throw Error('世界书列表刷新失败');
-    if(ctx().eventTypes.WORLDINFO_UPDATED)await ctx().eventSource.emit(ctx().eventTypes.WORLDINFO_UPDATED,world,book);
-    eggMarkerCache.invalidate();
-}
-async function readWorldMacroSettings(){
-    const {world,book}=await readWorldBook();
-    return {world,macros:worldMacros(book)};
-}
-async function saveWorldMacroSettings(snapshot,values){
-    if(resourceInstallPromise)throw Error('资源正在更新，请稍后重新读取酒馆宏');
-    if(!wi.world_names.includes(snapshot.world))throw Error('世界书已更名或删除，请重新读取酒馆宏');
-    const {book}=await readWorldBook(snapshot.world);
-    const next=patchWorldMacros(book,snapshot.macros,values);
-    await writeWorldBook(snapshot.world,next);
-    return {world:snapshot.world,macros:worldMacros(next)};
-}
 async function saveDrawingRules(values){
     await savePromptConfig(withDrawingOptions(settings.promptConfig,values));
     secondaryJob?.controller.abort();
-}
-async function readWorldOptions(){const {world,book}=await readWorldBook();return {world,...worldOptions(book)};}
-async function saveWorldOptions(snapshot,values){
-    if(resourceInstallPromise)throw Error('资源正在更新，请稍后重新读取');
-    if(!snapshot?.world||!wi.world_names.includes(snapshot.world))throw Error('世界书不存在，请先更新资源');
-    const {book}=await readWorldBook(snapshot.world);await writeWorldBook(snapshot.world,patchWorldOptions(book,snapshot,values));return readWorldOptions();
-}
-async function installRegex(rules) {
-    const {getScriptsByType,saveScriptsByType,SCRIPT_TYPES}=regexEngine;
-    const existing=getScriptsByType(SCRIPT_TYPES.GLOBAL,{allowedOnly:false});
-    await saveScriptsByType(mergeRegexRules(existing,rules),SCRIPT_TYPES.GLOBAL);
-}
-async function saveChatWorldBinding(context,name,next){
-    const metadata=context.chatMetadata;
-    if(!context.saveMetadata)throw Error('酒馆不支持保存聊天世界书绑定');
-    metadata.world_info=next;
-    try{if(await context.saveMetadata()===false)throw Error('聊天世界书绑定保存失败');}
-    catch(error){if(metadata.world_info===next)metadata.world_info=name;throw error;}
-}
-async function restoreResourceChatBinding(){
-    const context=ctx(),name=context.chatMetadata?.world_info,next=settings.worldAliases?.[name];
-    if(!next||next===name||!wi.world_names.includes(next))return;
-    await saveChatWorldBinding(context,name,next);
-}
-let resourceInstallPromise=null;
-function installDefaults(){
-    if(!resourceInstallPromise)resourceInstallPromise=installResourcePack().finally(()=>{resourceInstallPromise=null;resourceUpdater.changed();});
-    return resourceInstallPromise;
-}
-async function installResourcePack(){
-    const {manifest,world,rules}=await resourceUpdater.load(),selectedWorld=resourceWorldName();
-    const userNamedWorld=selectedWorld&&!/^\[喵喵\]文生图\s*2\.\d+(?:\.\d+)?$/.test(selectedWorld),worldName=userNamedWorld?selectedWorld:manifest.worldName;
-    const incoming=JSON.parse(world);mergeWorldEntries({entries:{}},incoming);mergeRegexRules([],rules);
-    const targets=userNamedWorld?[worldName]:bundledWorldTargets(wi.world_names,settings.world,worldName),installed=targets.filter(name=>wi.world_names.includes(name));
-    let existing={entries:{}};
-    for(const name of installed){const {book}=await readWorldBook(name);existing=mergeWorldEntries(existing,book,{preserveMacros:true,preserveOptions:true});}
-    const merged=mergeWorldEntries(existing,incoming,{preserveMacros:true,preserveOptions:true});
-    await writeWorldBook(worldName,merged);await installRegex(rules);
-    const oldNames=installed.filter(name=>name!==worldName),c=ctx();
-    for(const character of c.characters||[]){
-        if(!oldNames.includes(character.data?.extensions?.world))continue;
-        await checkedFetch('world-bindings','/api/characters/merge-attributes',{method:'POST',headers:c.getRequestHeaders(),body:JSON.stringify({avatar:character.avatar,data:{extensions:{world:worldName}}})},{fetchImpl:hostFetch});
-        character.data.extensions.world=worldName;
-    }
-    const characterWorld=document.getElementById('character_world');
-    if(characterWorld&&oldNames.includes(characterWorld.value))characterWorld.value=worldName;
-    const oldChatWorld=c.chatMetadata?.world_info;
-    if(oldNames.includes(oldChatWorld))await saveChatWorldBinding(c,oldChatWorld,worldName);
-    migrateWorldBindings({selected:wi.selected_world_info,worldInfo:wi.world_info,powerUser:c.powerUserSettings},oldNames,worldName);
-    if(oldNames.length)await wi.updateWorldInfoList();
-    if(!installed.length&&!wi.selected_world_info.includes(worldName)){
-        wi.onWorldInfoChange({state:'on',silent:'true'},worldName);
-        wi.world_info.globalSelect=[...wi.selected_world_info];
-    }
-    const previous={world:settings.world,worldAliases:settings.worldAliases,installed:settings.installed,resourceVersion:settings.resourceVersion,resourceRevision:settings.resourceRevision};
-    settings.world=worldName;settings.worldAliases={...Object.fromEntries(Object.entries(settings.worldAliases||{}).map(([name,next])=>[name,oldNames.includes(next)?worldName:next])),...Object.fromEntries(oldNames.map(name=>[name,worldName]))};settings.installed=true;settings.resourceVersion=manifest.version;settings.resourceRevision=manifest.revision;
-    try{await persistSettings();}catch(error){Object.assign(settings,previous);throw error;}
-    resourceUpdater.changed();renderAll();notices.success(`${worldName} 与正则已更新，原宏和开关已保留`,'资源更新');
 }
 function resolvedTheme(){return 'host';}
 function applyTheme() {
@@ -1175,7 +1154,7 @@ function mountMenu() {
     if(document.getElementById('miao-nai-menu'))return;
     const item=el('div',undefined,'list-group-item flex-container flexGap5');item.id='miao-nai-menu';item.setAttribute('role','button');item.tabIndex=0;
     const icon=el('span',undefined,'extensionsMenuExtensionButton');icon.setAttribute('aria-hidden','true');
-    icon.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11 3 3l6 4a13 13 0 0 1 6 0l6-4-1 8c3 9-19 14-16 0Z"/><path d="M8 12h.01M16 12h.01M11 15h2l-1 1-1-1ZM3 14l-2-1m2 4-2 1m20-4 2-1m-2 4 2 1"/></svg>';
+    icon.append(interfaceIcon('cat'));
     item.append(icon,el('span','喵喵文生图'));item.addEventListener('click',guard(openSettings));
     item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();guard(openSettings)();}});
     const menu=document.getElementById('extensionsMenu');if(menu)menu.append(item);
@@ -1510,7 +1489,7 @@ async function init() {
     if(c.eventTypes.WORLDINFO_UPDATED)c.eventSource.on(c.eventTypes.WORLDINFO_UPDATED,()=>eggMarkerCache.invalidate());
     if(!settings.promptConfig){
         try{
-            const name=[settings.world,...bundledWorldTargets(wi.world_names,settings.world)].find(n=>n&&wi.world_names.includes(n));
+            const name=resourceWorldName();
             const book=name?await wi.loadWorldInfo(name):null;
             if(name&&!book)throw Error('无法读取旧世界书');
             settings.promptConfig=book&&!newInstallation?migratePromptSettings(book):defaultPromptSettings();

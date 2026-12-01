@@ -240,6 +240,8 @@
 }
 
 .miao-tabs button {
+    position: relative;
+    isolation: isolate;
     flex: 1;
     min-width: 0;
     min-height: 44px;
@@ -254,8 +256,24 @@
 }
 
 .miao-tabs button[data-active=true] {
-    border-bottom-color: var(--mi-ink);
     color: var(--mi-ink);
+    font-weight: 600;
+}
+
+.miao-tabs button:is([data-active=true],:hover)::before {
+    content: '';
+    position: absolute;
+    inset: 5px 3px;
+    z-index: -1;
+    border-radius: 7px;
+    background: var(--mi-soft);
+}
+.miao-tabs button[data-active=true]::before {
+    background: color-mix(in srgb,var(--mi-blue) 16%,var(--mi-field));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--mi-blue) 28%,transparent);
+}
+.miao-tabs button:focus-visible {
+    outline-offset: -3px;
 }
 
 .miao-panel-body {
@@ -282,6 +300,19 @@
 .miao-section:last-child {
     border-bottom: 0;
     padding-bottom: 0;
+}
+
+.miao-panel-body .miao-section>h3{
+    display:flex;
+    align-items:center;
+    gap:8px;
+}
+.miao-panel-body .miao-section>h3::before{
+    content:'';
+    flex:0 0 3px;
+    height:1em;
+    border-radius:3px;
+    background:var(--mi-blue);
 }
 
 /* Fields, controls and layout primitives */
@@ -390,6 +421,7 @@
     min-height: 44px;
     font: inherit;
     font-size: 13px;
+    cursor: pointer;
 }
 
 .miao-switch-row input {
@@ -399,6 +431,23 @@
     margin: 0;
     accent-color: var(--mi-blue);
 }
+
+.miao-switch-row>input[type=checkbox]{
+    appearance:none;
+    width:38px;
+    height:22px;
+    border:1px solid var(--mi-line);
+    border-radius:20px;
+    background:radial-gradient(circle at 10px center,var(--mi-muted) 5px,transparent 6px) var(--mi-soft);
+    cursor:pointer;
+}
+.miao-switch-row>input[type=checkbox]:checked{
+    border-color:color-mix(in srgb,var(--mi-blue) 65%,var(--mi-line));
+    background:radial-gradient(circle at calc(100% - 10px) center,var(--mi-ink) 5px,transparent 6px)
+        color-mix(in srgb,var(--mi-blue) 28%,var(--mi-field));
+}
+.miao-switch-row>input[type=checkbox]:focus-visible{outline:2px solid var(--mi-blue);outline-offset:2px;}
+.miao-switch-row>input[type=checkbox]:disabled{opacity:.5;cursor:not-allowed;}
 
 .miao-muted,.miao-credit {
     color: var(--mi-muted);
@@ -538,8 +587,13 @@
 }
 
 .miao-overview {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 2px 12px;
+    padding: 6px;
+    border: 1px solid color-mix(in srgb,var(--mi-line) 64%,transparent);
+    border-radius: 14px;
+    background: color-mix(in srgb,var(--mi-ink) 2%,transparent);
 }
 
 .miao-overview-row {
@@ -547,31 +601,35 @@
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 60px;
-    padding: 12px 8px;
+    min-height: 52px;
+    padding: 8px 10px;
     border: 0;
-    border-bottom: 1px solid var(--mi-line);
-    border-radius: 0;
+    border-radius: 10px;
     background: transparent;
     color: var(--mi-ink);
     font: inherit;
     text-align: left;
     cursor: pointer;
+    touch-action: manipulation;
 }
 
-.miao-overview-row:last-child {
-    border-bottom: 0;
+.miao-overview-row:focus-visible {
+    outline: 2px solid var(--mi-blue);
+    outline-offset: -2px;
 }
 
-.miao-overview-row:hover {
+.miao-overview-row:hover,.miao-overview-row:active {
     background: var(--mi-soft);
 }
 
-.miao-overview-row>i {
-    width: 20px;
-    text-align: center;
-    font-size: 16px;
-    color: var(--mi-muted);
+.miao-overview-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: var(--mi-field);
+    color: var(--mi-ink);
 }
 
 .miao-overview-copy {
@@ -584,21 +642,33 @@
 
 .miao-overview-copy strong {
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 600;
+    white-space: nowrap;
 }
 
 .miao-overview-copy small {
     margin-left: auto;
+    min-width: 0;
+    max-width: 62%;
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: var(--mi-field);
     font-size: 12px;
-    color: var(--mi-muted);
-    max-width: 55%;
+    color: var(--mi-ink);
     text-align: right;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .miao-overview-arrow {
-    font-size: 22px;
+    font-size: 20px;
+    line-height: 1;
     color: var(--mi-muted);
+}
+
+@container miao-settings (min-width: 620px) {
+    .miao-overview{grid-template-columns:repeat(2,minmax(0,1fr));}
 }
 
 .miao-footer {
@@ -951,6 +1021,7 @@
 
 /* Chat images and history controls */
 .miao-image-card {
+    container: miao-card / inline-size;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -972,7 +1043,7 @@
     height: auto;
     max-height: 440px;
     object-fit: contain;
-    border-radius: 4px;
+    border-radius: 8px;
     cursor: pointer;
     touch-action: manipulation;
     user-select: none;
@@ -1008,9 +1079,9 @@
 .miao-image-tools {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     width: 100%;
-    padding-top: 6px;
+    padding-top: 4px;
 }
 
 .miao-image-tools .miao-button {
@@ -1023,6 +1094,8 @@
     align-items: center;
     gap: 8px;
     width: 100%;
+    border-radius: 8px;
+    background: var(--mi-field);
 }
 
 .miao-version-nav .miao-button {
@@ -1044,16 +1117,60 @@
 .miao-image-operations {
     display: grid;
     grid-template-columns: repeat(4,minmax(0,1fr));
-    gap: 6px;
+    gap: 8px;
     width: 100%;
 }
 
 .miao-image-operations .miao-button {
     min-width: 0;
-    padding: 8px 4px;
+    padding: 7px 4px;
+    border-radius: 8px;
+    background: var(--mi-field);
     font-size: 13px;
     white-space: normal;
     overflow-wrap: anywhere;
+}
+
+.miao-image-operations .miao-button:is(:hover,:active){background:var(--mi-soft);}
+.miao-image-operations .miao-image-secondary-action{grid-column:span 2;}
+.miao-image-operations[data-favorites=false]{grid-template-columns:repeat(6,minmax(0,1fr));}
+.miao-image-operations[data-favorites=false] .miao-button{grid-column:span 2;}
+.miao-image-operations[data-favorites=false] .miao-image-secondary-action{grid-column:span 3;}
+.miao-image-operations .miao-image-delete{background:transparent;}
+.miao-interface-icon{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;}
+.miao-overview-icon>.miao-interface-icon{width:21px;height:21px;stroke-width:1.55;}
+.miao-image-operations .miao-interface-icon{width:13px;height:13px;}
+.miao-image-card[data-collapsed=true]{gap:0;margin-block:5px;}
+.miao-image-card>.miao-image-expand{
+    width:auto;
+    max-width:100%;
+    min-height:44px;
+    padding:0 6px;
+    border:0;
+    border-radius:22px;
+    outline-offset:0;
+    background:transparent;
+}
+.miao-image-expand-chip{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    border:1px solid var(--mi-line);
+    border-radius:99px;
+    padding:4px 9px 4px 10px;
+    background:var(--mi-field);
+    line-height:1.25;
+    font-size:12px;
+    white-space:nowrap;
+}
+.miao-image-expand-chip .miao-interface-icon{width:11px;height:11px;}
+.miao-image-expand:is(:hover,:active)>.miao-image-expand-chip{
+    border-color:var(--mi-blue);
+    background:var(--mi-soft);
+}
+.miao-image-card>img:focus-visible{outline:2px solid var(--mi-blue);outline-offset:2px;}
+@container miao-card (max-width:270px){
+    .miao-image-operations .miao-interface-icon{display:none;}
 }
 
 .miao-image-progress {
@@ -1257,6 +1374,7 @@
     display: block;
     transform: translateY(1px);
 }
+#miao-nai-menu svg,.miao-floating-entry .miao-interface-icon{width:20px;height:20px;}
 
 #miao-nai-settings>.miao-header {
     flex: 0 0 58px !important;
@@ -1977,7 +2095,7 @@
     }
 
     .miao-overview-row {
-        min-height: 58px;
+        min-height: 48px;
     }
 
     .miao-settings-dialog {
@@ -2426,11 +2544,15 @@ dialog.miao-settings-window[open] {
     overflow: hidden !important;
     box-sizing: border-box;
 }
-dialog.miao-settings-window[open]:has(.miao-settings[data-section=overview]) {height:auto!important;}
+dialog.miao-settings-window[open]:has(.miao-settings[data-section=overview]) {
+    width:min(720px,calc(var(--miao-panel-width,100vw) - 16px))!important;
+    height:auto!important;
+}
 .miao-settings-window .miao-header {gap:6px;padding-inline:10px;}
 .miao-window-handle {display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;min-height:44px;padding:0;border:0;background:transparent;color:inherit;cursor:grab;touch-action:none;user-select:none;}
 .miao-window-handle:active {cursor:grabbing;}
 .miao-window-title {flex:1;min-width:0;font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.miao-header[data-compact=false] .miao-window-title {font-size:17px;font-weight:650;}
 .miao-window-handle:focus-visible {outline:2px solid var(--mi-blue,Highlight);outline-offset:-2px;}
 .miao-home-button {font-size:13px;}
 .miao-settings-window .miao-save-button {min-width:48px;padding-inline:10px;}

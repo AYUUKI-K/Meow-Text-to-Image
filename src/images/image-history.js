@@ -4,7 +4,7 @@ export function imageVersions(record){
 }
 export function appendImageVersion(record,image){
     const versions=[...imageVersions(record),image];
-    return {...image,versions,selected:versions.length-1};
+    return {...image,versions,selected:versions.length-1,...(record?.collapsed===true?{collapsed:true}:{})};
 }
 export function selectImageVersion(record,offset){
     const versions=imageVersions(record);

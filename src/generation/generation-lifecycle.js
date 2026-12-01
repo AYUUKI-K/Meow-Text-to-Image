@@ -11,17 +11,23 @@ export function elapsedClock({wall=Date.now,monotonic=()=>globalThis.performance
 // late preparation never owns a queue slot and cannot submit an NAI request.
 export async function prepareGeneration(run,{timeoutMs=20000,canContinue=()=>true,now=elapsedClock(),signal}={}){
     const controller=new AbortController(),started=now();let timer;
+    const preparationError=()=>Error('生图准备超时或已取消，未发送 NAI 请求，请重新操作');
     const check=()=>{
-        if(controller.signal.aborted||now()-started>=timeoutMs)throw Error('生图准备超时或已取消，未发送 NAI 请求，请重新操作');
+        if(signal?.aborted||controller.signal.aborted||now()-started>=timeoutMs)throw preparationError();
         if(!canContinue())throw Error('原消息已变化，已退出待生成队列');
     };
+    check();
+    if(signal?.aborted)throw preparationError();
     let cancel;
-    const cancelled=new Promise((_,reject)=>{cancel=()=>{controller.abort();reject(Error('生图准备超时或已取消，未发送 NAI 请求，请重新操作'));};});
+    const cancelled=new Promise((_,reject)=>{cancel=()=>{controller.abort();reject(preparationError());};});
     signal?.addEventListener('abort',cancel,{once:true});
     try{
-        if(signal?.aborted)cancel();
-        check();timer=setTimeout(cancel,timeoutMs);
-        const result=await Promise.race([Promise.resolve().then(()=>run(controller.signal)),cancelled]);check();return result;
+        timer=setTimeout(cancel,timeoutMs);
+        const work=Promise.resolve().then(()=>{
+            if(controller.signal.aborted)throw preparationError();
+            return run(controller.signal);
+        });
+        const result=await Promise.race([work,cancelled]);check();return result;
     }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }
 

@@ -43,6 +43,17 @@ export function writeSwipeImage(message,swipe,slot,record){
     message.swipe_info??=[];message.swipe_info[swipe]??={};message.swipe_info[swipe].extra??={};
     (message.swipe_info[swipe].extra[ID]??={})[legacyKey]=structuredClone(record);
 }
+export async function saveImageFold(message,swipe,slot,previous,collapsed,saveChat){
+    const next={...previous};
+    if(collapsed)next.collapsed=true;else delete next.collapsed;
+    writeSwipeImage(message,swipe,slot,next);
+    try{
+        if(await saveChat()===false)throw Error('酒馆未确认保存');
+    }catch{
+        if(readSwipeImage(message,swipe,slot)===next)writeSwipeImage(message,swipe,slot,previous);
+        throw Error('图片展开状态保存失败，请重试');
+    }
+}
 export function moveSwipeImage(message,swipe,from,to,record){
     migrateSwipeImages(message);
     if(from!==to){

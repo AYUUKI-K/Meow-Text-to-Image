@@ -14,6 +14,7 @@ import {createFavoritesView} from './favorites-view.js';
 import {FAVORITE_FOLDER,favoritesEnabled} from '../prompts/prompt-favorites.js';
 import {novelAIPresets,resolvePresetId} from '../novelai/novelai-presets.js';
 import {fontAwesomeElement} from './fontawesome-icons.js';
+import {interfaceIcon} from './interface-icons.js';
 import {onlineEncodingAvailable,resolveCustomEndpoints} from '../novelai/nai-connection.js';
 import {buildSecondaryMessages,secondaryEnabled,manualSecondaryGeneration,imageGenerationMode} from '../prompts/secondary-tags.js';
 import {drawingOptions,drawingOrientations} from '../prompts/drawing-options.js';
@@ -277,7 +278,7 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
         root.dataset.favoritesEnabled=String(favoritesEnabled(settings));
         let commitPage=async()=>{},afterSave=()=>{};
         const header=node('header',undefined,'miao-header');
-        const back=node('button','主页','miao-drawer-back miao-home-button');back.type='button';back.setAttribute('aria-label','返回主页');back.title='主页';back.onclick=()=>{activeTab='overview';render();root.closest('.popup-content')?.scrollTo({top:0});};header.append(back);
+        const back=node('button','主页','miao-drawer-back miao-home-button');back.type='button';back.hidden=activeTab==='overview';back.setAttribute('aria-label','返回主页');back.title='主页';back.onclick=()=>{activeTab='overview';render();root.closest('.popup-content')?.scrollTo({top:0});};header.append(back);
         const titles={overview:'喵喵文生图',generation:'生成',config:'配置',vibes:'Vibe',resources:'资源',images:'图库',favorites:'收藏'};
         const handle=node('button',undefined,'miao-window-handle');handle.type='button';handle.setAttribute('aria-label','拖动窗口，方向键移动，Home 键复位');handle.title='移动窗口';handle.innerHTML='<svg class="miao-window-grip" width="18" height="20" viewBox="0 0 18 20" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1.5"/><circle cx="12" cy="4" r="1.5"/><circle cx="6" cy="10" r="1.5"/><circle cx="12" cy="10" r="1.5"/><circle cx="6" cy="16" r="1.5"/><circle cx="12" cy="16" r="1.5"/></svg>';header.append(handle);
         const title=node('span',titles[activeTab]||'喵喵文生图','miao-window-title');header.append(title);
@@ -294,16 +295,11 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
         const p=settings.profiles[settings.active];
         if(activeTab==='overview'){
             const overview=node('nav',undefined,'miao-overview');overview.setAttribute('aria-label','功能列表');body.append(overview);
-            for(const [id,label,icon] of [
-                ['generation','生成','sliders'],
-                ['config','配置','layer-group'],
-                ['vibes','Vibe','wand-magic-sparkles'],
-                ['resources','资源','book'],
-                ['images','图库','images'],
-                ['favorites','收藏','bookmark'],
-            ].filter(([id])=>id!=='favorites'||favoritesEnabled(settings))){
+            for(const id of ['generation','config','vibes','resources','images','favorites']){
+                if(id==='favorites'&&!favoritesEnabled(settings))continue;
+                const label=titles[id];
                 const row=node('button',undefined,'miao-overview-row');row.type='button';row.setAttribute('aria-label',label);
-                const symbol=node('i',undefined,`fa-solid fa-${icon}`);symbol.setAttribute('aria-hidden','true');
+                const symbol=node('span',undefined,'miao-overview-icon');symbol.append(interfaceIcon(id));
                 const copy=node('span',undefined,'miao-overview-copy');copy.append(node('strong',label));if(id==='config')copy.append(node('small',p.name));if(id==='vibes')copy.append(node('small',String(settings.vibeLibrary?.length||0)));const arrow=node('span','›','miao-overview-arrow');arrow.setAttribute('aria-hidden','true');row.append(symbol,copy,arrow);
                 row.onclick=()=>{activeTab=id;render();root.closest('.popup-content')?.scrollTo({top:0});};overview.append(row);
             }

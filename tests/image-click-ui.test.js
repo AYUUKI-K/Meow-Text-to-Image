@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {homedir} from 'node:os';
 const require=createRequire(import.meta.url);
+const fixturePNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=','base64');
 
 test('chat images show tools first, enlarge on a later single click, and preserve reroll gestures on ST and TT',{timeout:60000},async()=>{
  const {chromium}=require(process.env.MIAO_PLAYWRIGHT_MODULE||`${homedir()}/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright`);
@@ -15,6 +16,7 @@ test('chat images show tools first, enlarge on a later single click, and preserv
    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});page.setDefaultTimeout(6000);const errors=[];page.on('pageerror',error=>errors.push(error.message));
    await page.goto(url+'/?settings-smoke&manual-delete'+(tt?'&tt':''));await page.locator('#miao-nai-menu').waitFor();
    if(tt){
+    await page.route('**/fixture-nai.zip',route=>route.fulfill({contentType:'image/png',body:fixturePNG}));
     await page.locator('#miao-nai-menu').tap();await page.locator('.miao-overview').getByRole('button',{name:'生成',exact:true}).tap();
     await page.locator('.miao-settings input[type=password]').fill('fixture-image-gesture-key-not-real');await page.getByRole('button',{name:'保存密钥',exact:true}).tap();
     await page.waitForFunction(()=>!!window.preview.settings.keyHash);await page.getByRole('button',{name:'关闭设置',exact:true}).tap();
@@ -28,14 +30,63 @@ test('chat images show tools first, enlarge on a later single click, and preserv
    await image.press('Enter');await viewer.waitFor();await viewer.locator(':scope>img').tap();await page.getByRole('button',{name:'关闭预览',exact:true}).tap();await viewer.waitFor({state:'detached'});
    // An outside click must cancel a pending single-click action as well.
    await image.tap();await page.locator('#report').tap();await page.waitForTimeout(450);assert.equal(await tools.isVisible(),false);assert.equal(await viewer.count(),0);
+   await page.evaluate(()=>{
+    const p=window.preview,message=p.chat[0];
+    message.swipes=[message.mes,'image###other swipe###'];
+    message.miao_nai_image_swipes[1]={'body:0:other swipe':{url:'/fixture-image/square.svg'}};
+    p.originalSaveChat=p.context.saveChat;
+    p.context.saveChat=async()=>{p.foldedSnapshot=JSON.stringify(message);};
+   });
+   await image.tap();await tools.getByRole('button',{name:'收起图片',exact:true}).click();
+   const expand=page.getByRole('button',{name:'展开图片',exact:true});
+   await expand.waitFor();
+   assert.equal(await expand.getAttribute('aria-expanded'),'false');
+   const hitTarget=await expand.boundingBox(),chip=await expand.locator('.miao-image-expand-chip').boundingBox();
+   assert.ok(hitTarget.height>=44&&chip.height<hitTarget.height&&hitTarget.width<140,'compact disclosure keeps a full mobile hit target');
+   assert.equal(await image.count(),0,'a folded card must not load an image element');
+   const swipeTo=async id=>page.evaluate(async id=>{
+    const p=window.preview,message=p.chat[0];
+    message.swipe_id=id;message.mes=message.swipes[id];
+    document.querySelector('#chat .mes_text').textContent=message.mes;
+    await p.emit('MESSAGE_SWIPED',0);
+   },id);
+   assert.equal(await page.evaluate(()=>JSON.parse(window.preview.foldedSnapshot).miao_nai_image_swipes[0]['body:0:scene'].collapsed),true);
+   await swipeTo(1);await image.waitFor();assert.equal(await expand.count(),0);
+   await swipeTo(0);await expand.waitFor();
+   await page.evaluate(()=>{const p=window.preview;p.context.saveChat=async()=>false;});
+   await expand.click();
+   if(tt)await page.waitForFunction(()=>window.miaoTestToasts.some(toast=>toast.type==='error'&&toast.message==='图片展开状态保存失败，请重试'));
+   else{
+    const saveError=page.getByText('图片展开状态保存失败，请重试',{exact:true});
+    await saveError.waitFor();
+    await page.locator('dialog[open]:has(.miao-error-view) .popup-controls button').click();
+   }
+   assert.equal(await image.count(),0);
+   await page.evaluate(()=>{const p=window.preview;p.context.saveChat=p.originalSaveChat;});
+   await expand.focus();await expand.press('Enter');
+   await image.waitFor();
+   assert.equal(await viewer.count(),0);
    for(const clicks of [2,3]){
     await page.evaluate(async clicks=>{Object.assign(window.preview.settings,{rerollClicks:clicks,cloudQueue:false,eggProfileEnabled:false});await window.preview.emit('MESSAGE_UPDATED',0);},clicks);
     await page.waitForFunction(clicks=>document.querySelector('.miao-image-card>img')?.getAttribute('aria-label').includes((clicks===3?'三':'双')+'击'),clicks);
     const before=await page.evaluate(()=>window.preview.calls.length);
+    const savedBefore=clicks===3?await page.evaluate(()=>{
+     window.preview.context.saveChat=async()=>false;
+     return window.miaoTestToasts.filter(toast=>toast.type==='success'&&toast.message==='生图完成').length;
+    }):null;
     // Exercise reroll while tools are already shown; it must not open a viewer.
     await image.tap();await tools.waitFor({state:'visible'});await image.click({clickCount:clicks,delay:50});
     await page.waitForFunction(count=>window.preview.calls.length===count,before+1);await page.waitForTimeout(1100);
     assert.equal(await page.evaluate(()=>window.preview.calls.length),before+1);assert.equal(await viewer.count(),0,'rapid multi-clicks must reroll rather than enlarge');
+    if(clicks===3){
+     await page.waitForFunction(()=>window.miaoTestToasts.some(toast=>toast.type==='error'&&toast.message.includes('聊天记录保存失败')));
+     const [successes,versions]=await page.evaluate(()=>{
+      const message=window.preview.chat[0],page=message.miao_nai_image_swipes[0],record=Object.values(page).find(value=>value.versions?.length>=3);
+      return [window.miaoTestToasts.filter(toast=>toast.type==='success'&&toast.message==='生图完成').length,record?.versions.length];
+     });
+     assert.equal(successes,savedBefore);
+     assert.equal(versions,3,'keep the generated image available when chat persistence fails');
+    }
     await page.locator('#report').tap();
    }
    assert.deepEqual(errors,[]);await page.close();
