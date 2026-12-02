@@ -95,3 +95,29 @@ test('concurrent resource upgrades share one install and reject drafts from the 
     assert.equal(books.get(old).entries[2].disable,true);
     assert.equal(books.get(latest).entries[2].disable,true);
 });
+
+test('main API activates an existing book globally even when installed but unselected',async()=>{
+    const {manager,books,worlds,settings,packCounts}=fixture();
+    worlds.selected_world_info.splice(0);
+    settings.tagSource='secondary';
+    await manager.ensureMainWorld();
+    assert.deepEqual(worlds.selected_world_info,[]);
+    settings.tagSource='main';
+    await manager.ensureMainWorld();
+    await manager.ensureMainWorld();
+    assert.deepEqual(worlds.selected_world_info,[old]);
+    assert.deepEqual(worlds.world_info.globalSelect,[old]);
+    assert.deepEqual(packCounts(),[0,0]);
+    assert.ok(books.has(old));
+});
+
+test('main API installs and globally selects the bundled book if it was removed',async()=>{
+    const {manager,books,worlds,settings,packCounts}=fixture();
+    books.delete(old);
+    await worlds.updateWorldInfoList();
+    settings.tagSource='main';
+    await manager.ensureMainWorld();
+    assert.deepEqual(worlds.selected_world_info.filter(name=>books.has(name)),[latest]);
+    assert.equal(settings.world,latest);
+    assert.equal(packCounts()[0],1);
+});

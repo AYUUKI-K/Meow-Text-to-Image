@@ -29,11 +29,12 @@ test('resource upgrade preserves persona/options; TT retention protects examples
   }
   const upgraded=await page.evaluate(world=>{
    const p=window.preview,book=p.worlds[world],entry=name=>Object.values(book.entries).find(item=>item.comment===name);
-   return {header:entry('tag头').content,subtitle:entry('小标题[选开]').disable,bl:entry('bl[选一]').disable,user:entry('用户添加').content,selected:p.selectedWorlds,rules:p.regexScripts,egg:entry('彩蛋[选开]').content};
+   return {header:entry('tag头').content,subtitle:entry('小标题[选开]').disable,bg:entry('bg[选一]').disable,bl:entry('bl[选一]').disable,user:entry('用户添加').content,selected:p.selectedWorlds,rules:p.regexScripts,egg:entry('彩蛋[选开]').content};
   },WORLD_NAME);
   for(const value of ['KEPT_PERSONA','{{user}}','custom_cot','::4}}'])assert.ok(upgraded.header.includes(value));assert.equal(upgraded.subtitle,true);assert.equal(upgraded.bl,false);assert.equal(upgraded.user,'用户自己的条目');
   assert.deepEqual(upgraded.selected,[WORLD_NAME]);assert.equal(upgraded.rules.filter(rule=>rule.scriptName.includes('居中美化')).length,1);assert.ok(upgraded.rules.find(rule=>rule.scriptName.includes('居中美化')).replaceString.includes('font-size:0.82em'));
-  assert.match(upgraded.egg,/漫画彩蛋的分镜与对白/);
+  assert.match(upgraded.egg,/分镜与对白/);
+  assert.equal(upgraded.bg,true);
   await page.getByRole('checkbox',{name:'小标题',exact:true}).check();await page.waitForFunction(world=>Object.values(window.preview.worlds[world].entries).find(entry=>entry.comment==='小标题[选开]').disable===false,WORLD_NAME);
   const bg=await page.evaluate(world=>Object.entries(window.preview.worlds[world].entries).find(([,entry])=>entry.comment==='bg[选一]')[0],WORLD_NAME);await page.getByRole('combobox',{name:'世界书性向选项',exact:true}).selectOption(bg);
   await page.waitForFunction(world=>Object.values(window.preview.worlds[world].entries).find(entry=>entry.comment==='bl[选一]').disable===true,WORLD_NAME);

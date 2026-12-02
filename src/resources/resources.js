@@ -1,12 +1,41 @@
-import {preserveWorldMacros} from './world-macros.js';
+import {parseHeaderMacros,preserveWorldMacros} from './world-macros.js';
 import {randomId} from '../platform/browser-crypto.js';
 import {promptTemplates} from '../prompts/prompt-templates.js';
-export const BUNDLED_RESOURCES={"schema":1,"version":"2.3.0-1201","revision":2026120201,"worldName":"[喵喵]文生图 2.3.0","worldSHA256":"04dca2c19899df07d82fc06de407346cf8c2954feb72c9a82c2bb8d7cdb01f9c","regexSHA256":"0f56dcdd0e6ae7b1825fa55d8e0c16c84ccc94cb5f994e9e4d7b151b3c753305"};
+export const BUNDLED_RESOURCES={"schema":1,"version":"2.3.0-1201","revision":2026120301,"worldName":"[喵喵]文生图 2.3.0[插件版]","worldSHA256":"834ebfac9e1d5298ce17aa9fdfcd36db7f73d0d4cc498fbab5c1228e94f63f90","regexSHA256":"0f56dcdd0e6ae7b1825fa55d8e0c16c84ccc94cb5f994e9e4d7b151b3c753305"};
 export const RESOURCE_VERSION=BUNDLED_RESOURCES.version;
 export const WORLD_NAME=BUNDLED_RESOURCES.worldName;
-const drawingEntryTitles=new Set([...Object.values(promptTemplates).map(entry=>entry.comment),'使用说明']);
+export const frameEntryTitle='自适应画幅[选开]';
+const drawingEntryTitles=new Set([...Object.values(promptTemplates).map(entry=>entry.comment),'使用说明',frameEntryTitle]);
 const drawingWorldName=/^(?:\[喵喵\]\s*文生图|喵喵文生图)(?:[\s_.（(-]|$)/;
 const worldEntryTitle=entry=>String(entry?.comment??'').trim();
+export const bundledWorldVersion=name=>typeof name==='string'?/^\[喵喵\]文生图\s*(2\.\d+(?:\.\d+)?)(?:\[插件版\])?$/.exec(name)?.[1]:undefined;
+export const standaloneWorld=name=>typeof name==='string'&&/\[世界书版\](?:\s*\(\d+\))?$/.test(name);
+
+export function bindWorldFrame(lists,configuredWorld,enabled){
+    const frames=new Map();
+    for(const list of lists){
+        if(!Array.isArray(list))continue;
+        for(const entry of list){
+            const name=entry?.world;
+            if(!name||standaloneWorld(name)||worldEntryTitle(entry)!==frameEntryTitle)continue;
+            if(name!==configuredWorld&&!bundledWorldVersion(name.replace(/\s*\(\d+\)$/,'')))continue;
+            const macros=enabled?parseHeaderMacros(entry.content).filter(m=>m.scope==='setvar'):[];
+            frames.set(name,new Map(macros.map(m=>[m.name,m.value])));
+        }
+    }
+    if(!frames.size)return lists;
+    // Resolve these three slots against this request's book, even when a host
+    // expands the main entry before the setter or has retained old chat variables.
+    return lists.map(list=>Array.isArray(list)?list.flatMap(entry=>{
+        const values=frames.get(entry?.world);
+        if(!values)return [entry];
+        const title=worldEntryTitle(entry);
+        if(title===frameEntryTitle)return enabled?[{...entry,disable:false,constant:true}]:[];
+        if(title!=='主体'&&title!=='自检[选开]')return [entry];
+        const content=entry.content.replace(/\{\{getvar::(画幅要求|画幅自检|画幅)\}\}/g,(_,key)=>values.get(key)??'');
+        return [{...entry,content}];
+    }):list);
+}
 
 function drawingEntryMarker(entry) {
     const text=entry?.content;
@@ -37,6 +66,7 @@ export function validateWorldBook(book){
 export function mergeWorldEntries(existing,incoming,{preserveMacros=false,preserveOptions=false}={}){
     validateWorldBook(incoming);validateWorldBook(existing);
     const entries=structuredClone(existing.entries);
+    const hasExistingChoices=preserveOptions&&Object.values(entries).some(entry=>worldEntryTitle(entry).includes('[选一]'));
     for(const source of Object.values(incoming.entries)){
         const title=String(source.comment||'').trim();
         const matches=title?Object.entries(entries).filter(([,entry])=>String(entry.comment||'').trim()===title):[];
@@ -51,6 +81,7 @@ export function mergeWorldEntries(existing,incoming,{preserveMacros=false,preser
         if(preserveOptions&&previous&&(/\[选(?:开|一)\]/.test(title)||title==='NSFW提示词')){
             for(const flag of ['disable','constant'])if(typeof previous[flag]==='boolean')entries[key][flag]=previous[flag];
         }
+        if(!previous&&hasExistingChoices&&title.includes('[选一]'))entries[key].disable=true;
     }
     const merged={...structuredClone(existing),...structuredClone(incoming),entries};
     return preserveMacros?preserveWorldMacros(existing,merged):merged;
@@ -75,7 +106,7 @@ export function mergeRegexRules(existing,incoming,makeId=randomId){
     return merged;
 }
 export function bundledWorldTargets(names,preferred,newName=WORLD_NAME){
-    const version=name=>{const match=name.match(/^\[喵喵\]文生图\s*2\.(\d+)(?:\.(\d+))?$/);return match?[Number(match[1]),Number(match[2]||0)]:null;};
+    const version=name=>{const v=bundledWorldVersion(name);if(!v)return null;const [,minor,patch=0]=v.split('.');return [Number(minor),Number(patch)];};
     const latest=version(newName);
     const existing=names.filter(name=>{const current=version(name);return current&&latest&&(current[0]<latest[0]||current[0]===latest[0]&&current[1]<=latest[1]);});
     const primary=existing.includes(preferred)?preferred:existing.find(name=>/2\.0$/.test(name))||existing[0]||newName;

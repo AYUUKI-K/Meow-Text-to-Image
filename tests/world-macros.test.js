@@ -6,8 +6,8 @@ import {mergeWorldEntries} from '../src/resources/resources.js';
 const book=content=>({entries:{8:{uid:8,comment:'tag头',content,order:499,disable:false},9:{uid:9,comment:'其他',content:'不要改动'}}});
 const bundled=JSON.parse(await readFile(new URL('../assets/worldbook.json',import.meta.url),'utf8'));
 test('bundled header exposes real local/global variables without evaluating them',()=>{
- const fields=worldMacros(bundled);assert.equal(fields.length,21);
- for(const name of ['人格','对象','彩蛋标签','cot_xml','张数'])assert.ok(fields.some(field=>field.name===name));
+ const fields=worldMacros(bundled);assert.equal(fields.length,25);
+ for(const name of ['人格','对象','彩蛋标签','cot_xml','张数','画幅','画幅要求','画幅自检'])assert.ok(fields.some(field=>field.name===name));
  assert.equal(fields.find(field=>field.name==='对象').value,'User');
  assert.equal(new Set(fields.map(field=>field.id)).size,fields.length);
 });

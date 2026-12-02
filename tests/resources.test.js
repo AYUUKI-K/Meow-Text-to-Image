@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {mergeWorldEntries,mergeRegexRules,bundledWorldTargets,migrateWorldBindings,filterDrawingWorldEntries,WORLD_NAME} from '../src/resources/resources.js';
+import {mergeWorldEntries,mergeRegexRules,bundledWorldTargets,migrateWorldBindings,filterDrawingWorldEntries,bindWorldFrame,frameEntryTitle,WORLD_NAME} from '../src/resources/resources.js';
 import {createHash} from 'node:crypto';
 
 test('drawing lore is scoped by source and known entry markers even when the book was renamed',()=>{
@@ -80,17 +80,37 @@ test('bundled pack contains the 2.3.0 worldbook and matching regex checksums',as
     const world=await readFile(new URL('../assets/worldbook.json',import.meta.url),'utf8');
     const regex=await readFile(new URL('../assets/regex.json',import.meta.url),'utf8');
     const hash=text=>createHash('sha256').update(text.replace(/\r\n/g,'\n')).digest('hex');
-    assert.equal(manifest.worldName,'[喵喵]文生图 2.3.0');
+    assert.equal(manifest.worldName,'[喵喵]文生图 2.3.0[插件版]');
     assert.equal(manifest.worldName,WORLD_NAME);
     assert.equal(hash(world),manifest.worldSHA256);
     assert.equal(hash(regex),manifest.regexSHA256);
     const book=JSON.parse(world),rules=JSON.parse(regex);
-    assert.equal(Object.keys(book.entries).length,13);
-    assert.match(Object.values(book.entries).find(entry=>entry.comment==='小标题[选开]').content,/绘图标签块上一行.*┈┈标题┈┈/);
+    assert.equal(Object.keys(book.entries).length,14);
+    assert.match(Object.values(book.entries).find(entry=>entry.comment==='小标题[选开]').content,/┈┈[^┈]+┈┈/);
     assert.match(book.entries[3].content,/彩蛋对白按 Text: 格式另起一行/);
     assert.match(book.entries[4].content,/默认用简短英文，特殊需求时候使用中文和日文/);
     assert.ok(book.entries[10].content.includes('easter_egg'));
     assert.deepEqual(rules.map(rule=>rule.scriptName),['喵喵文生图1-去标签-1024','喵喵文生图2-去imagethink-1024','喵喵文生图3-居中美化-1107','喵喵文生图4-彩蛋介绍美化-1024','喵喵文生图5-隐藏画幅-1201']);
     assert.deepEqual(mergeWorldEntries(mergeWorldEntries({entries:{}},book),book),mergeWorldEntries({entries:{}},book));
     assert.equal(mergeRegexRules(mergeRegexRules([],rules),rules).length,5);
+});
+
+test('the attached plugin book follows the current main API canvas switch across lore sources',async()=>{
+    const book=JSON.parse(await readFile(new URL('../assets/worldbook.json',import.meta.url),'utf8'));
+    const unrelated={world:'用户的场景',comment:frameEntryTitle,content:'unrelated'};
+    const standalone={world:'[喵喵]文生图 2.3.0[世界书版]',comment:frameEntryTitle,content:'standalone'};
+    const entry=id=>({...book.entries[id],world:WORLD_NAME});
+    const entries=[entry(0),entry(3),unrelated,standalone], frame={...entry(13),disable:true};
+    const [on,onFrame]=bindWorldFrame([entries,[frame]],WORLD_NAME,true);
+    assert.match(on[0].content,/\[\[miao-size:landscape\]\]/);
+    assert.match(on[1].content,/是否有一个画幅标记/);
+    assert.equal(onFrame[0].disable,false);
+    const [off,offFrame]=bindWorldFrame([entries,[frame]],WORLD_NAME,false);
+    assert.doesNotMatch(off[0].content+off[1].content,/miao-size|画幅标记|\{\{getvar::画幅/);
+    assert.deepEqual(offFrame,[]);
+    assert.deepEqual(off.slice(2),[unrelated,standalone]);
+    assert.deepEqual(filterDrawingWorldEntries([[frame]],WORLD_NAME),[[]]);
+    assert.equal(frame.disable,true);
+    assert.match(entries[0].content,/\{\{getvar::画幅要求\}\}/);
+    assert.deepEqual(bundledWorldTargets([standalone.world,WORLD_NAME],standalone.world),[WORLD_NAME]);
 });

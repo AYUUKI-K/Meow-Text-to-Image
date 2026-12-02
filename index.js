@@ -2,7 +2,7 @@ import {planHistoryCleanup,isProtectedHistoryImage} from './src/images/image-cle
 import {createErrorView} from './src/ui/error-view.js';
 import {summarizeError} from './src/platform/error-summary.js';
 import {defaultPromptSettings,migrateExternalPromptSettings,migratePromptSettings} from './src/prompts/prompt-settings.js';
-import {selectGenerationProfile,reconcileProfileSelection,eggDialogueLanguage} from './src/profiles/profile-selection.js';
+import {selectGenerationProfile,reconcileProfileSelection,eggDialogueLanguage,needsWorldFrame} from './src/profiles/profile-selection.js';
 import {parseGenerationBody,selectEggBlock,generationCandidates,createEggMarkerCache} from './src/profiles/easter-egg-selection.js';
 import {prepareGeneration,sendPrepared} from './src/generation/generation-lifecycle.js';
 import {generationTimeoutSeconds} from './src/generation/generation-timeout.js';
@@ -44,7 +44,7 @@ import * as hostUtils from '../../../utils.js';
 import {bindImageGesture,createFloatingEntry,bindImageZoom} from './src/ui/interactions.js';
 import {persistHostSettings} from './src/platform/settings-save.js';
 import {createPromptTranslator} from './src/prompts/translation.js';
-import {filterDrawingWorldEntries} from './src/resources/resources.js';
+import {filterDrawingWorldEntries,bindWorldFrame} from './src/resources/resources.js';
 import {createTavernResources} from './src/resources/tavern-resources.js';
 import { writeSecret, SECRET_KEYS } from '../../../secrets.js';
 import { getCurrentUserHandle } from '../../../user.js';
@@ -150,7 +150,7 @@ const eggMarkerCache=createEggMarkerCache({
     key:()=>secondaryEnabled(settings)?JSON.stringify(['secondary',configuredEggMarker()]):JSON.stringify(['world',settings.world,wi.world_names]),
 });
 const {worldName:resourceWorldName,readWorldMacroSettings,saveWorldMacroSettings,readWorldOptions,saveWorldOptions,
-    installWorld,installRegex,installDefaults,restoreResourceChatBinding}=createTavernResources({
+    installWorld,installRegex,installDefaults,ensureMainWorld,restoreResourceChatBinding}=createTavernResources({
     settings,worlds:wi,regex:regexEngine,context:ctx,updater:resourceUpdater,save,persist:persistSettings,
     onWorldChanged:()=>eggMarkerCache.invalidate(),
     onCharacterWorldChanged:(oldNames,name)=>{
@@ -722,7 +722,7 @@ async function saveSecondarySettings(source,values,library){
     savingSecondarySettings=true;
     const previous=settings.tagSource,previousConnection=settings.secondaryTagAPI;
     const previousLibrary=settings.secondaryTagPresets;
-    let restoreKey;
+    let restoreKey,sourceSaved=false;
     try{
         if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');
         if(values){
@@ -740,6 +740,8 @@ async function saveSecondarySettings(source,values,library){
         if(library)settings.secondaryTagPresets=library;
         settings.tagSource=source;
         await persistSettings();
+        sourceSaved=true;
+        if(source==='main')await ensureMainWorld();
         autoSession=null;secondarySession=null;secondaryJob?.controller.abort();
         if(!secondaryEnabled(settings))secondaryFeedback=null;
         if(previous!==source)refreshFloating();
@@ -747,6 +749,7 @@ async function saveSecondarySettings(source,values,library){
     }catch(error){
         settings.tagSource=previous;settings.secondaryTagAPI=previousConnection;settings.secondaryTagPresets=previousLibrary;
         await restoreKey?.().catch(()=>{});
+        if(source==='main'&&sourceSaved)await persistSettings().catch(()=>{});
         throw error;
     }finally{savingSecondarySettings=false;}
 }
@@ -1109,6 +1112,7 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
             return {url,signature:sampleSignature(profile,settings.vibeLibrary,settings.samplePrompt),created:Date.now()};
         },
         onChange:async reason=>{
+            if(reason===true)void guard(ensureMainWorld)();
             if(reason!=='favorites'){
                 autoSession=null;
                 if(secondaryJob&&!secondaryJob.current())secondaryJob.controller.abort();
@@ -1523,12 +1527,12 @@ async function init() {
     const c=ctx();
     for(const message of c.chat)knownSecondaryFloors.add(message);
     if(c.eventTypes.WORLDINFO_ENTRIES_LOADED)c.eventSource.on(c.eventTypes.WORLDINFO_ENTRIES_LOADED,groups=>{
-        if(!settings.enabled||!secondaryEnabled(settings)||!groups)return;
+        if(!settings.enabled||!groups)return;
         const lists=[groups.globalLore,groups.characterLore,groups.chatLore,groups.personaLore];
-        const filtered=filterDrawingWorldEntries(lists,settings.world);
+        const filtered=secondaryEnabled(settings)?filterDrawingWorldEntries(lists,settings.world):bindWorldFrame(lists,settings.world,needsWorldFrame(settings));
         // The host keeps the original arrays after emitting the event.
         for(const [index,entries] of lists.entries()){
-            if(!Array.isArray(entries)||entries.length===filtered[index].length)continue;
+            if(!Array.isArray(entries)||entries===filtered[index])continue;
             const remaining=filtered[index];
             entries.length=remaining.length;
             for(let i=0;i<remaining.length;i++)entries[i]=remaining[i];
@@ -1656,7 +1660,9 @@ async function init() {
     for(const event of ['SECRET_WRITTEN','SECRET_DELETED','SECRET_ROTATED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],key=>{if(key===SECRET_KEYS.NOVEL){settings.keyHash='';save();settingsHost?.dispatchEvent(new Event('miao-key-changed'));}});
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
     void guard(restoreResourceChatBinding)();
-    if(settings.enabled&&!settings.installed)await installDefaults();indexChatImages();renderAll();autoLatest();
+    if(settings.enabled&&!settings.installed)await installDefaults();
+    else await guard(ensureMainWorld)({installMissing:false});
+    indexChatImages();renderAll();autoLatest();
     resourceUpdater.check().catch(()=>{});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)resourceUpdater.check().catch(()=>{});});
     setInterval(()=>{if(!document.hidden)resourceUpdater.check().catch(()=>{});},900000);

@@ -1,10 +1,8 @@
-import {bundledWorldTargets,mergeRegexRules,mergeWorldEntries,migrateWorldBindings,validateRegexRules,validateWorldBook} from './resources.js';
+import {bundledWorldTargets,bundledWorldVersion,frameEntryTitle,standaloneWorld,mergeRegexRules,mergeWorldEntries,migrateWorldBindings,validateRegexRules,validateWorldBook} from './resources.js';
 import {patchWorldMacros,worldMacros} from './world-macros.js';
 import {patchWorldOptions,worldOptions} from './world-options.js';
 import {hostFetch} from '../platform/host-fetch.js';
 import {checkedFetch} from '../platform/request-errors.js';
-
-const bundledWorld=/^\[喵喵\]文生图\s*2\.\d+(?:\.\d+)?$/;
 
 export function createTavernResources({settings,worlds,regex,context,updater,save,persist,fetchImpl=hostFetch,
     onWorldChanged=()=>{},onCharacterWorldChanged=()=>{},onPackApplied=()=>{}}){
@@ -17,7 +15,7 @@ export function createTavernResources({settings,worlds,regex,context,updater,sav
         return job;
     }
     const worldName=()=>[settings.world,...bundledWorldTargets(worlds.world_names,settings.world)]
-        .find(name=>name&&worlds.world_names.includes(name));
+        .find(name=>name&&!standaloneWorld(name)&&worlds.world_names.includes(name));
 
     async function readWorldBook(world=worldName()){
         if(!world)return {world:'',book:{entries:{}}};
@@ -40,7 +38,12 @@ export function createTavernResources({settings,worlds,regex,context,updater,sav
     }
     function activate(name){
         if(!worlds.selected_world_info.includes(name))worlds.onWorldInfoChange({state:'on',silent:'true'},name);
+        if(!worlds.selected_world_info.includes(name))throw Error('未能将绘图世界书加入全局');
         worlds.world_info.globalSelect=[...worlds.selected_world_info];
+    }
+    function managedWorldOptions(book){
+        const {toggles,choices}=worldOptions(book);
+        return {toggles:toggles.filter(e=>e.title!==frameEntryTitle),choices};
     }
     function amendWorld(snapshot,patch){
         return writeSerially(async()=>{
@@ -79,7 +82,7 @@ export function createTavernResources({settings,worlds,regex,context,updater,sav
     }
     async function installPack(){
         const {manifest,world,rules}=await updater.load(),current=worldName();
-        const custom=current&&!bundledWorld.test(current);
+        const custom=current&&!bundledWorldVersion(current);
         const name=custom?current:manifest.worldName;
         const data=JSON.parse(world);
         validateWorldBook(data);
@@ -96,7 +99,7 @@ export function createTavernResources({settings,worlds,regex,context,updater,sav
         await writeRegex(rules);
         const oldNames=installed.filter(world=>world!==name);
         await migrateBindings(oldNames,name);
-        if(!installed.length)activate(name);
+        if(settings.enabled!==false&&settings.tagSource!=='secondary')activate(name);
         const {world:previousWorld,worldAliases,installed:previousInstalled,resourceVersion,resourceRevision}=settings;
         const aliases=Object.fromEntries(Object.entries(worldAliases||{}).map(([from,to])=>[from,oldNames.includes(to)?name:to]));
         Object.assign(settings,{
@@ -112,6 +115,14 @@ export function createTavernResources({settings,worlds,regex,context,updater,sav
     }
     return {
         worldName,
+        ensureMainWorld({installMissing=true}={}){
+            return writeSerially(async()=>{
+                if(settings.enabled===false||settings.tagSource==='secondary')return;
+                const name=worldName();
+                if(!name){if(installMissing)await installPack();return;}
+                if(!worlds.selected_world_info.includes(name)){activate(name);await persist();}
+            });
+        },
         async readWorldMacroSettings(){
             const {world,book}=await readWorldBook();
             return {world,macros:worldMacros(book)};
@@ -122,16 +133,17 @@ export function createTavernResources({settings,worlds,regex,context,updater,sav
         },
         async readWorldOptions(){
             const {world,book}=await readWorldBook();
-            return {world,...worldOptions(book)};
+            return {world,...managedWorldOptions(book)};
         },
         async saveWorldOptions(snapshot,values){
             const book=await amendWorld(snapshot,book=>patchWorldOptions(book,snapshot,values));
-            return {world:snapshot.world,...worldOptions(book)};
+            return {world:snapshot.world,...managedWorldOptions(book)};
         },
         installWorld(file){
             return writeSerially(async()=>{
                 const data=JSON.parse(await file.text()),name=file.name.replace(/\.json$/i,'');
                 if(!name.trim())throw Error('世界书名称不能为空');
+                if(standaloneWorld(name))throw Error('世界书版请从酒馆的世界书管理导入');
                 const existing=worlds.world_names.includes(name)?(await readWorldBook(name)).book:{entries:{}};
                 await writeWorldBook(name,mergeWorldEntries(existing,data));
                 activate(name);

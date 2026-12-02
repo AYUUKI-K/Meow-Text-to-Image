@@ -25,6 +25,14 @@ export function selectGenerationProfile(settings,{egg=false,random=Math.random}=
     return {profile:structuredClone(profile),profileId:profile.id,profileName:profile.name,source};
 }
 
+// A reply is written before individual images draw from the random pool.
+export function needsWorldFrame(settings){
+    const profiles=settings.profiles??[];
+    if(settings.eggProfileEnabled&&profiles.some(p=>p.id===settings.eggProfileId&&p.autoSize===true))return true;
+    if(settings.profileSelectionMode==='random')return profiles.some(p=>settings.randomProfileIds?.includes(p.id)&&p.autoSize===true);
+    return profiles[settings.active??0]?.autoSize===true;
+}
+
 export function eggDialogueLanguage(settings){
     const profiles=settings.profiles??[];
     let candidates;

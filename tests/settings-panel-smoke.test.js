@@ -45,6 +45,8 @@ test('actual extension startup, navigation, resource updates, source rollback an
    4:{uid:4,comment:'彩蛋[选开]',content:'old',disable:true,constant:false},
   }};
   p.selectedWorlds.push(previousWorld);
+  p.settings.world=previousWorld;
+  p.settings.resourceRevision=0;
   p.context.chatMetadata={world_info:previousWorld};
   p.context.saveMetadata=async()=>{p.resourceMetadataSaves=(p.resourceMetadataSaves||0)+1;return !p.failResourceMetadataSave;};
   const {updateWorldInfoList}=await import('/scripts/world-info.js');
@@ -110,8 +112,23 @@ test('actual extension startup, navigation, resource updates, source rollback an
   ['手动生图','回复后自动生图']);
  assert.ok(await page.getByText(/三击悬浮球.*再点「生成插图」/).isVisible());
  await nav.getByRole('button',{name:'资源',exact:true}).click();
+ await page.evaluate(()=>{window.preview.selectedWorlds.splice(0);window.preview.worldInfo.globalSelect=[];});
  await source.selectOption('external');
  await persona.waitFor();
+ assert.deepEqual(await page.evaluate(()=>window.preview.worldInfo.globalSelect),[currentWorld]);
+ const frameStates=await page.evaluate(async name=>{
+  const p=window.preview;
+  const selected=p.settings.profiles[p.settings.active],results=[];
+  for(const autoSize of [false,true,false]){
+   selected.autoSize=autoSize;
+   const globalLore=Object.values(p.worlds[name].entries).map(entry=>({...entry,world:name}));
+   await p.emit('WORLDINFO_ENTRIES_LOADED',{globalLore,characterLore:[],chatLore:[],personaLore:[]});
+   results.push([globalLore.some(entry=>entry.comment==='自适应画幅[选开]'),
+    globalLore.find(entry=>entry.comment==='主体').content.includes('[[miao-size:landscape]]')]);
+  }
+  return results;
+ },currentWorld);
+ assert.deepEqual(frameStates,[[false,false],[true,true],[false,false]]);
  assert.equal(await persona.inputValue(),'{{user}} FIXTURE_PERSONA');
  assert.equal(await start.inputValue(),'custom###');
  assert.equal(await page.evaluate(()=>window.preview.injections),undefined);
