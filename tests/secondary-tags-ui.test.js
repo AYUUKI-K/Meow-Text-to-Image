@@ -225,7 +225,7 @@ test('the secondary tag API sees only completed reply text and saves tags to the
                 assert.equal(await presetPicker.locator('option').count(),3,'reimporting the same preset must not duplicate it');
             }
             await page.getByRole('button',{name:'关闭设置',exact:true}).click();
-            const rawReply='<think>private reasoning</think>正文：猫跳上窗台。 ┈┈绘图标题┈┈ <easter_egg>彩蛋介绍</easter_egg> image###inline main tag###';
+            const rawReply='<think>private reasoning image###draft###</think>正文：猫跳上窗台。 ┈┈绘图标题┈┈ <easter_egg>彩蛋介绍</easter_egg>';
             await page.evaluate(async({tt,meowRegex,rawReply})=>{
                 const p=window.preview;
                 Object.assign(p.settings,{mode:tt?'auto':'stream',cloudQueue:false,eggProfileEnabled:false});
@@ -293,7 +293,7 @@ test('the secondary tag API sees only completed reply text and saves tags to the
             const secondary=page.locator('[data-miao-source=secondary]');
             await secondary.waitFor();
             assert.equal(await secondary.count(),1);
-            await page.locator('.miao-secondary-feedback').filter({hasText:'副 API 已保存 1 个提示词'}).waitFor();
+            await page.locator('#chat [mesid="3"] .miao-secondary-feedback').filter({hasText:'写好啦'}).waitFor();
             assert.equal(await page.getByRole('button',{name:'提取绘图 tag',exact:true}).count(),0);
             assert.equal(requests.length,1);
             assert.equal(requests[0].auth,'Bearer fixture-secondary-key');
@@ -422,9 +422,22 @@ test('the secondary tag API sees only completed reply text and saves tags to the
                     await window.completeSecondaryFixtureReply('Reply with an unsuccessful save');
                 });
                 await page.waitForFunction(()=>window.miaoTestToasts.some(t=>t.type==='error'&&t.message.includes('保存聊天失败')));
-                await page.locator('.miao-secondary-feedback').filter({hasText:'保存聊天失败'}).waitFor();
+                await page.locator('#chat .miao-secondary-feedback').filter({hasText:'没写好'}).waitFor();
                 assert.equal(requests.length,5);
                 assert.deepEqual(await page.evaluate(()=>[Object.keys(window.preview.chat.at(-1).miao_nai_image_secondary_tags??{}),window.preview.calls.length]),[[],2]);
+                await page.clock.install();
+                hold=true;release=null;
+                const posted=page.waitForRequest(req=>req.url()===endpoint&&req.method()==='POST');
+                await page.evaluate(()=>window.completeSecondaryFixtureReply('Slow secondary reply'));
+                await posted;
+                try{
+                    const timedOut=()=>page.evaluate(()=>window.miaoTestToasts.some(t=>t.type==='error'&&t.message.includes('出词超时')));
+                    await page.clock.fastForward(151000);
+                    assert.equal(await timedOut(),false);
+                    await page.clock.fastForward(150000);
+                    assert.equal(await timedOut(),true);
+                    assert.equal(await page.locator('#chat .miao-secondary-feedback').count(),1);
+                }finally{release?.();}
             }
             assert.deepEqual(errors,[]);await page.close();
         }
@@ -636,7 +649,7 @@ test('manual secondary gestures extract the visible floor and only the image but
             };
             await imageCards(0).nth(2).getByRole('button',{name:'生成插图',exact:true}).waitFor();
             assert.equal(await page.evaluate(()=>window.preview.calls.length),0);
-            await tripleTap();await page.waitForFunction(()=>window.miaoTestToasts.some(t=>t.message==='本楼已有绘图提示词'));
+            await tripleTap();await page.waitForFunction(()=>window.miaoTestToasts.some(t=>t.message.includes('已经有绘图词')));
             assert.equal(requests.length,1);
             assert.equal(await page.evaluate(()=>window.preview.calls.length),0);
             await clickGenerate(0,3);
@@ -699,10 +712,13 @@ test('manual secondary gestures extract the visible floor and only the image but
             assert.doesNotMatch(requests[1].messages.map(message=>message.content).join('\n'),/\$角色名\$|试用人物 =/);
             assert.match(await page.evaluate(()=>window.preview.chat[8].mes),/\(short hair, sitting\)/);
             assert.doesNotMatch(await page.evaluate(()=>window.preview.chat[9].mes),/START-FIG/);
+            await page.locator('#chat [mesid="8"] .miao-secondary-feedback').filter({hasText:'写好啦'}).waitFor();
             await showFloor(9);await tripleTap();
             await page.waitForFunction(()=>window.preview.chat[9].mes.includes('START-FIG'));
             assert.equal(requests.length,3);
             assert.match(requests[2].messages.map(message=>message.content).join('\n'),/第九楼专属正文/);
+            await page.locator('#chat [mesid="9"] .miao-secondary-feedback').filter({hasText:'写好啦'}).waitFor();
+            assert.equal(await page.locator('#chat .miao-secondary-feedback').count(),1);
             const recovered=await page.evaluate(()=>window.preview.chat[9].mes);
             assert.match(recovered,/┈┈雨 &amp; 灯┈┈\nSTART-FIGrain, black umbrellaEND-FIG/);
             assert.match(recovered,/START-FIGwindow lightEND-FIG/);
@@ -736,11 +752,13 @@ test('manual secondary gestures extract the visible floor and only the image but
             await clickGenerate(10,1);
             await fallbackCard.locator(':scope>img').waitFor();
             assert.equal(await page.evaluate(()=>{const request=window.preview.calls.at(-1);return request.width??request.parameters.width;}),normalWidth);
+            await showFloor(10);await tripleTap();
+            await page.locator('#chat [mesid="10"] .miao-secondary-feedback').filter({hasText:'已经有绘图词'}).waitFor();
+            assert.equal(requests.length,4,'a saved secondary sidecar prevents a new tag request');
 
             const beforeSave='第一段。\n\n第二段。\n\n第三段 START-FIGexisting viewEND-FIG';
             await page.evaluate(async beforeSave=>{
                 const p=window.preview,{writeSwipeImage}=await import('/scripts/extensions/third-party/test/src/chat/swipe-history.js');
-                p.context.saveChat=()=>new Promise(resolve=>{p.failSecondarySave=()=>resolve(false);});
                 p.settings.mode='auto';
                 const message={name:'Reply',mes:beforeSave,swipes:['另一分支',beforeSave],swipe_id:1};
                 writeSwipeImage(message,1,'body:0:existing view',{url:'/user/images/miao-nai/miao-1792737847709.png'});
@@ -750,13 +768,12 @@ test('manual secondary gestures extract the visible floor and only the image but
                 p.context.updateMessageBlock(id,message);
                 await p.emit('MESSAGE_RECEIVED',id,'normal');
             },beforeSave);
-            await page.waitForFunction(()=>typeof window.preview.failSecondarySave==='function');
-            assert.deepEqual(await page.evaluate(()=>Object.keys(window.preview.chat.at(-1).miao_nai_image_swipes[1])),['body:1:existing view']);
+            await page.locator('#chat [mesid="11"] .miao-secondary-feedback').filter({hasText:'已经有绘图词'}).waitFor();
+            assert.equal(requests.length,4,'an existing main tag blocks automatic secondary writing');
             await page.evaluate(async()=>{
                 const p=window.preview,message=p.chat.at(-1);
                 message.swipe_id=0;message.mes=message.swipes[0];
                 await p.emit('MESSAGE_SWIPED',p.chat.length-1);
-                p.failSecondarySave();
             });
             await page.waitForFunction(original=>window.preview.chat.at(-1).swipes[1]===original,beforeSave);
             const rolledBack=await page.evaluate(()=>{
@@ -794,6 +811,15 @@ test('manual secondary gestures extract the visible floor and only the image but
                 const p=window.preview,request=p.calls.at(-1);
                 return [p.chat[id].mes,p.calls.length-calls,request.width??request.parameters.width];
             },beforeAuto),[fallbackText,1,normalWidth]);
+            const tagRequests=requests.length;
+            await page.evaluate(()=>{window.preview.settings.rerollClicks=2;});
+            await imageCards(beforeAuto.id).locator(':scope>img').dblclick();
+            await page.waitForFunction(n=>window.preview.calls.length===n+2,beforeAuto.calls);
+            assert.equal(requests.length,tagRequests,'redrawing an image must reuse its tag');
+            await page.locator('#miao-nai-menu').click();
+            await nav.getByRole('button',{name:'资源',exact:true}).click();
+            await page.getByRole('combobox',{name:'来源',exact:true}).selectOption('external');
+            await page.waitForFunction(()=>window.preview.settings.tagSource==='main'&&!document.querySelector('#chat .miao-secondary-feedback'));
             await page.close();
         }
     }finally{await browser?.close();server.kill();}

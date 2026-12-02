@@ -1028,6 +1028,13 @@
 }
 
 /* Chat images and history controls */
+.miao-secondary-feedback {
+    margin-block: .25em;
+    font-size: .85em;
+    line-height: 1.4;
+    color: inherit;
+    opacity: .8;
+}
 .miao-image-card {
     container: miao-card / inline-size;
     display: flex;

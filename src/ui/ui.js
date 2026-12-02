@@ -319,13 +319,13 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
             action(iconChoice,'选择图标',async()=>{const selected=await chooseFloatingIcon(settings.floatingIcon);if(selected===undefined)return;if(selected===null)settings.floatingIconType='default';else{settings.floatingIcon=selected;settings.floatingIconType='fontawesome';}paintIcon();save();onChange();});paintIcon();
             const favoriteToggle=node('label',undefined,'miao-switch-row'),favoriteCheck=node('input');favoriteCheck.type='checkbox';favoriteCheck.checked=favoritesEnabled(settings);favoriteCheck.onchange=()=>{settings.promptFavoritesEnabled=favoriteCheck.checked;save();onChange('favorites');render();};favoriteToggle.append(node('span','启用收藏提示词'),favoriteCheck);interaction.append(favoriteToggle);
             const quiet=node('label',undefined,'miao-switch-row'),quietCheck=node('input');quietCheck.type='checkbox';quietCheck.checked=!!settings.hideNonErrorNotifications;quietCheck.onchange=()=>{settings.hideNonErrorNotifications=quietCheck.checked;save();};quiet.append(node('span','隐藏非报错通知'),quietCheck);interaction.append(quiet);
-            field(interaction,'重新生图',String(settings.rerollClicks===3?3:2),v=>{settings.rerollClicks=Number(v);save();onChange();},{options:[['2','双击'],['3','三击']]});
+            field(interaction,'用原提示词重新生图',String(settings.rerollClicks===3?3:2),v=>{settings.rerollClicks=Number(v);save();onChange();},{options:[['2','双击图片'],['3','三击图片']]});
             const main=section(preferences,'生成方式');
             const secondary=secondaryEnabled(settings),mode=imageGenerationMode(settings);
             const modes=[['manual','手动生图'],['auto','回复后自动生图']];
             if(!secondary)modes.push(['stream','流式生图']);
             field(main,'生成模式',mode,v=>{settings.mode=v;settings.enabled=true;save();onChange(true);render();},{options:modes});
-            const manualGuide=secondary?'先三击悬浮球，为当前看到的 AI 回复写提示词，再点「生成插图」。':'回复里出现绘图提示词后，点楼层里的「生成插图」。';
+            const manualGuide=secondary?'滑到想配图的 AI 回复，三击悬浮球写提示词，再点「生成插图」。已有提示词可直接生图。':'回复里出现绘图提示词后，点楼层里的「生成插图」。';
             const autoGuide=secondary?'正文写完后，副API 会先写提示词，插件再生图。':'回复写完后，插件会用这条回复里的绘图提示词生图。';
             main.append(node('p',mode==='manual'?manualGuide:mode==='stream'?'回复还在输出时，写完整的绘图标签即可开始生图。':autoGuide,'miao-muted'));
             const retry=node('label',undefined,'miao-switch-row'),retryCheck=node('input');retryCheck.type='checkbox';retryCheck.checked=!!settings.autoRetryEnabled;retryCheck.onchange=()=>{settings.autoRetryEnabled=retryCheck.checked;save();};retry.append(node('span','遇到限流自动重试'),retryCheck);main.append(retry);

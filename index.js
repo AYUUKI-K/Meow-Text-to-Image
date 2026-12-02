@@ -111,10 +111,12 @@ let settingsPopup=null,pendingSettingsConfirm=null,autoSession=null,floatingDisp
 let secondarySession=null,secondaryJob=null;
 let secondaryRequestPreview=null;
 const secondaryWorldInfo=new WeakMap();
-const secondaryFeedback=new WeakMap();
-function setSecondaryFeedback(message, text, swipe=message.swipe_id??0){
-    secondaryFeedback.set(message,{swipe,text});
+const secondaryTagTimeoutMs=5*60*1000;
+let secondaryFeedback=null;
+function showSecondaryFeedback(message,text){
+    secondaryFeedback={message,chat:currentChat(),swipe:message.swipe_id??0,text};
     scheduleRender(false);
+    return secondaryFeedback;
 }
 const knownSecondaryFloors=new WeakSet();
 const save=()=>ctx().saveSettingsDebounced();
@@ -652,6 +654,13 @@ function renderAll() {
     document.querySelectorAll('#chat .mes').forEach(mes=>{
         const index=mes.getAttribute('mesid');if(index===null||!/^\d+$/.test(index))return;
         const message=ctx().chat[Number(index)],root=mes.querySelector('.mes_text');
+        const label=settings.enabled&&secondaryEnabled(settings)&&secondaryFeedback?.message===message&&message&&
+            secondaryFeedback.chat===currentChat()&&secondaryFeedback.swipe===(message.swipe_id??0)?secondaryFeedback.text:'';
+        let status=mes.querySelector('.miao-secondary-feedback');
+        if(label&&root&&!mes.querySelector('textarea.edit_textarea,#curEditTextarea')){
+            if(!status){status=el('div',undefined,'miao-secondary-feedback');status.setAttribute('role','status');root.after(status);}
+            if(status.textContent!==label)status.textContent=label;
+        }else status?.remove();
         if(!message||!root)return;
         // The host replaces .mes_text with its editor. Never insert cards into it.
         if(mes.querySelector('textarea.edit_textarea,#curEditTextarea')){
@@ -660,13 +669,6 @@ function renderAll() {
         // Streaming markdown is continually rebuilt by ST. Generate in the
         // background and insert cards only after its final message render.
         if(streamActive&&generationChat===currentChat()&&message===latestImageMessage(ctx().chat))return;
-        const feedback=secondaryFeedback.get(message);
-        const label=feedback?.swipe===(message.swipe_id??0)?feedback.text:'';
-        let status=mes.querySelector('.miao-secondary-feedback');
-        if(label){
-            if(!status){status=el('div',undefined,'miao-secondary-feedback');status.setAttribute('role','status');root.after(status);}
-            if(status.textContent!==label)status.textContent=label;
-        }else status?.remove();
         const found=blocks(message),existing=[...root.querySelectorAll('.miao-image-card')],used=new Set();
         for(const block of found) {
             const card=makeCard(message,block);
@@ -739,6 +741,7 @@ async function saveSecondarySettings(source,values,library){
         settings.tagSource=source;
         await persistSettings();
         autoSession=null;secondarySession=null;secondaryJob?.controller.abort();
+        if(!secondaryEnabled(settings))secondaryFeedback=null;
         if(previous!==source)refreshFloating();
         renderAll();
     }catch(error){
@@ -1179,10 +1182,11 @@ async function extractVisibleReplyTags(){
         notices.info('请等待本楼回复完成','喵喵文生图');return;
     }
     if(secondaryJob&&!secondaryJob.controller.signal.aborted){
-        notices.info('副API 正在生成绘图提示词','喵喵文生图');return;
+        if(!secondaryJob.manual || (secondaryJob.message===message && secondaryJob.swipe===(message.swipe_id??0))){
+            notices.info('副API 正在生成绘图提示词','喵喵文生图');return;
+        }
+        secondaryJob.controller.abort();
     }
-    if(blocks(message).length){notices.info('本楼已有绘图提示词','喵喵文生图');return;}
-    if(!settings.secondaryTagAPI)throw Error('请在「资源」页配置副API');
     await runSecondaryTags(message,{manual:true});
 }
 async function autoLatest() {
@@ -1261,8 +1265,8 @@ async function runSecondaryTags(message,{manual=false}={}){
         if(live!==message && live && message.send_date!=null && live.send_date===message.send_date &&
             currentChat()===chat && live.name===message.name && (live.swipe_id??0)===swipe &&
             live.mes===expectedText && assistantMessage(live)){
-            if(secondaryFeedback.has(message))secondaryFeedback.set(live,secondaryFeedback.get(message));
             if(secondaryWorldInfo.has(message))secondaryWorldInfo.set(live,secondaryWorldInfo.get(message));
+            if(secondaryFeedback?.message===message)secondaryFeedback.message=live;
             if(secondaryRequestPreview?.message===message)secondaryRequestPreview.message=live;
             knownSecondaryFloors.add(live);
             message=live;
@@ -1272,10 +1276,19 @@ async function runSecondaryTags(message,{manual=false}={}){
     };
     if(secondaryJob?.controller.signal.aborted)secondaryJob=null;
     if(!settings.enabled||!secondaryEnabled(settings)||(!manual&&secondarySession)||secondaryJob||!matchesTarget())return;
-    if(!connection){setSecondaryFeedback(message,'副 API 尚未配置');throw Error('请在「资源」页配置副API');}
-    if(getCurrentUserHandle()!==directUser){setSecondaryFeedback(message,'酒馆用户已切换，请刷新页面');throw Error('酒馆用户已切换，请刷新页面后重试');}
+    const existingNote='这楼已经有绘图词啦，直接画就好喵。';
+    if(blocks(message).length){
+        showSecondaryFeedback(message,existingNote);
+        if(manual)notices.info(existingNote,'喵喵文生图');
+        return;
+    }
+    if(!connection){
+        showSecondaryFeedback(message,'先去资源页配好副 API 喵。');
+        throw Error('请在「资源」页配置副API');
+    }
+    if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');
     const library=settings.secondaryTagPresets,preset=activeSecondaryPreset(readSecondaryLibrary(settings));
-    const inline=inlineSecondaryPreset(preset),capture=captureSettings(),initialBlocks=inline?blocks(message):[];
+    const inline=inlineSecondaryPreset(preset),capture=captureSettings();
     const promptConfig=settings.promptConfig,output=drawingOptions(promptConfig);
     const binding=roleBindingSnapshot();
     if(!text?.trim())return;
@@ -1289,9 +1302,9 @@ async function runSecondaryTags(message,{manual=false}={}){
     };
     const job={controller,get message(){return message;},swipe,current,manual};
     secondaryJob=job;
-    setSecondaryFeedback(message,'副 API 正在准备提示词…');
+    const feedback=showSecondaryFeedback(message,'正在给这楼写绘图词喵…');
     renderAll();
-    const timeout=setTimeout(()=>controller.abort(Error('副API 生成提示词超时')),150000);
+    const timeout=setTimeout(()=>controller.abort(Error('副 API 等待超过 5 分钟，出词超时')),secondaryTagTimeoutMs);
     const cancelled=new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(controller.signal.reason),{once:true}));
     try{
         const roleTags=roleList(binding.text);
@@ -1299,10 +1312,6 @@ async function runSecondaryTags(message,{manual=false}={}){
             const host=ctx();
             const marker=inline?await eggMarkerCache.read():'';
             if(!current()||controller.signal.aborted)return;
-            const existingEgg=inline?parseGenerationBody(text,settings.pattern,reasoningFormat(),marker).marked:null;
-            const existingOrdinary=inline?initialBlocks.length-Number(!!existingEgg):readSecondaryTags(message,swipe).length;
-            const remaining=output.count.max-existingOrdinary;
-            if(remaining<1&&(!inline||!output.egg||existingEgg))return;
             const {body,values}=await secondaryPromptText(host,message,preset);
             if(!current()||controller.signal.aborted)return;
             if(!body)throw Error('应用酒馆正则后没有可用正文，请检查出站正则');
@@ -1329,18 +1338,17 @@ async function runSecondaryTags(message,{manual=false}={}){
             const prepared=inline?numberedReply(body,secondaryRawBody(text,settings.pattern,reasoningFormat()),marker):{text:body};
             const anchors=prepared.anchors;
             if(inline&&!prepared.text)throw Error('没有可定位的正文段落');
-            const available=inline?Math.min(remaining,anchors.paragraphs.length):remaining;
-            const count=limitDrawingCount({min:Math.max(0,output.count.min-existingOrdinary),max:output.count.max},available);
+            const available=inline?anchors.paragraphs.length:output.count.max;
+            const count=limitDrawingCount(output.count,available);
             const requestOutput={...output,count,
-                egg:inline&&output.egg&&!!anchors.egg&&!existingEgg,
+                egg:inline&&output.egg&&!!anchors.egg,
                 eggDialogue:eggDialogueLanguage(settings),
                 specialization:drawingSpecialization(promptConfig,output),nsfwRules:drawingNsfwRules(promptConfig,output)};
             if(!current()||controller.signal.aborted)return;
             if(!count.max&&!requestOutput.egg){
-                if(inline&&!anchors.paragraphs.length&&remaining>0)throw Error('出站正则处理后的正文无法对应到存档段落');
+                if(inline&&!anchors.paragraphs.length&&output.count.max>0)throw Error('出站正则处理后的正文无法对应到存档段落');
                 return;
             }
-            setSecondaryFeedback(message,'副 API 正在生成提示词…');
             notices.info('副API 正在生成绘图提示词…','喵喵文生图');
             const tags=await requestSecondaryTags({...connection,maxTags:count.max,preset,capture,output:requestOutput},key,prepared.text,{
                 signal:controller.signal,macros,roleTags,
@@ -1353,7 +1361,8 @@ async function runSecondaryTags(message,{manual=false}={}){
         };
         const returned=await Promise.race([request(),cancelled]);
         if(!current()||controller.signal.aborted)return;
-        if(!returned){setSecondaryFeedback(message,'本楼已有所需提示词');return;}
+        if(!returned){feedback.text='这楼没有要配图的段落喵。';return;}
+        if(blocks(message).length){feedback.text=existingNote;return;}
         let roleError;
         const tags=returned.tags.filter(({prompt})=>{
             try{expandRoleTags(prompt,roleTags);return true;}
@@ -1364,11 +1373,12 @@ async function runSecondaryTags(message,{manual=false}={}){
         const {anchors,count}=returned;
         const previousTags=readSecondaryTags(message,swipe);
         const plan=planSecondaryUpdate({
-            text,drawings:tags,anchors,count,pattern:settings.pattern,format:reasoningFormat(),originalBlocks:initialBlocks,previousTags,
+            text,drawings:tags,anchors,count,pattern:settings.pattern,format:reasoningFormat(),originalBlocks:[],previousTags,
         });
         if(!plan.inserted.length&&!plan.sidecar.length){
             if(inline)throw Error('副API 未返回可用的绘图提示词');
-            setSecondaryFeedback(message,'本楼已有相同提示词');return;
+            feedback.text='这楼没有新绘图词喵。';
+            return;
         }
         expectedText=plan.text;
         try{
@@ -1378,7 +1388,7 @@ async function runSecondaryTags(message,{manual=false}={}){
         }catch(error){expectedText=text;throw error;}
         if(!current())return;
         if(secondaryRequestPreview?.message===message)secondaryRequestPreview.text=plan.text;
-        setSecondaryFeedback(message,`副 API 已保存 ${plan.inserted.length+plan.sidecar.length} 个提示词`);
+        feedback.text=`绘图词写好啦，共 ${plan.inserted.length+plan.sidecar.length} 组喵。`;
         if(plan.inserted.length)await refreshSecondaryMessage(message);
         if(!current())return;
         if(inline){
@@ -1401,17 +1411,16 @@ async function runSecondaryTags(message,{manual=false}={}){
     }catch(error){
         if(current() && (!controller.signal.aborted || error?.name!=='AbortError')){
             const detail=error.message||'副 API 未能生成或保存提示词';
-            setSecondaryFeedback(message,detail);
+            feedback.text='这次没写好喵，看看错误提示吧。';
             notices.error(detail,'副API 生成提示词失败',{escapeHtml:true});
         }
     }finally{
         clearTimeout(timeout);
         if(secondaryJob===job){
-            if(secondaryFeedback.get(message)?.text.startsWith('副 API 正在')){
-                const visibleTarget=chat===currentChat() && (message.swipe_id??0)===swipe && matchesTarget() && secondaryEnabled(settings);
-                const detail=visibleTarget?'正文或出词配置已变化，副 API 任务已取消':'副 API 任务已取消';
-                setSecondaryFeedback(message,detail,swipe);
-                if(visibleTarget)notices.warning(detail,'副API');
+            if(!current()||controller.signal.reason?.name==='AbortError'){
+                feedback.text='这次出词取消啦。';
+                if(settings.enabled && secondaryEnabled(settings) && chat===currentChat() &&
+                    (message.swipe_id??0)===swipe && matchesTarget())notices.warning('正文或出词配置已变化，副 API 任务已取消','副API');
             }
             secondaryJob=null;
         }
@@ -1455,7 +1464,7 @@ function scheduleSecondaryFinish(session,delay=0){
                     secondarySession=null;
                     if(message && !manualSecondaryGeneration(settings)){
                         const detail=awaitingBody?'回复已结束，但楼层正文仍为空，副 API 尚未开始出词':'未收到完整回复的结束确认，副 API 尚未开始出词';
-                        setSecondaryFeedback(message,detail);notices.error(detail,'副API');
+                        showSecondaryFeedback(message,'还没等到完整正文喵。');notices.error(detail,'副API');
                     }
                 }
             }
@@ -1601,7 +1610,7 @@ async function init() {
     c.eventSource.on(c.eventTypes.CHAT_CHANGED,()=>{
         for(const message of ctx().chat)knownSecondaryFloors.add(message);
         settingsHost?.dispatchEvent(new Event('miao-role-scope-changed'));
-        streamActive=false;generationChat=null;autoSession=null;secondarySession=null;secondaryRequestPreview=null;secondaryJob?.controller.abort();
+        streamActive=false;generationChat=null;autoSession=null;secondarySession=null;secondaryRequestPreview=null;secondaryFeedback=null;secondaryJob?.controller.abort();
         scheduleRender(false);setTimeout(()=>{
             void guard(restoreResourceChatBinding)();
             void guard(indexChatImages)();
