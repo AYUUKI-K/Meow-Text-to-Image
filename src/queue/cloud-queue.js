@@ -15,7 +15,10 @@ export async function fingerprintKey(key) {
     return sha256(key.trim());
 }
 // Keep the next waiter responsive; distant jobs need fewer position queries.
-export const queuePollMs=position=>Math.min(15000,5000+Math.max(0,position-1)*2500);
+export function queuePollMs(position,cooldownMs=0) {
+    if(Number.isFinite(cooldownMs) && cooldownMs>0)return Math.min(30000,Math.max(1000,cooldownMs));
+    return Math.min(15000,2000+Math.max(0,position-1)*3000);
+}
 export async function runWithQueue({url,keyHash,greeting='',generationTimeoutMs,generate,twoPhase=true,autoRetry=false,onStatus=()=>{},canContinue=()=>true,onReleaseError=()=>{},fetchImpl=fetch,requestJSON=queueJSON,pollMs,heartbeatMs=60000,retryDelays=[1000,3000,5000],sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),now=elapsedClock()}) {
     url=validateQueueURL(url);
     if(!/^[a-f0-9]{64}$/i.test(keyHash||''))throw new Error('请在本插件重新保存一次 NAI Key，用于自动识别队列；Key 不会发送给排队服务。');
@@ -47,7 +50,7 @@ export async function runWithQueue({url,keyHash,greeting='',generationTimeoutMs,
             if(service.maintenance===true)throw stageError('queue',Error('队列维护中，暂不接受新任务；未发送新的生图请求'));
             if(service.ready!==true||!queueCapabilities.every(cap=>service.capabilities?.includes(cap)))throw stageError('queue',Error('队列服务尚未支持两阶段及原位重试安全许可，请先更新 Worker；未发送新的生图请求'));
         }
-        joinAttempted=true;
+        joinAttempted=true;stateCheckedAt=now();
         let state=await call('/join-queue',{greeting:greeting.slice(0,15),cancel_hash:cancelHash,...(twoPhase?{protocol:queueProtocol}:{})});
         joined=true;
         while(true) {
@@ -56,9 +59,9 @@ export async function runWithQueue({url,keyHash,greeting='',generationTimeoutMs,
             if(!canContinue())throw new Error('原消息已变化，已退出待生成队列');
             if(lockToken)break;
             const elapsed=Math.max(0,Math.floor((now()-started)/1000));
-            if(state.status==='cooldown')onStatus(`上游限流冷却中 · ${Math.ceil(state.cooldown_remaining_ms/1000)} 秒 · 本任务已等 ${elapsed}秒`);
+            if(state.status==='cooldown'&&Number.isFinite(state.cooldown_remaining_ms))onStatus(`上游限流冷却中 · ${Math.ceil(state.cooldown_remaining_ms/1000)} 秒 · 本任务已等 ${elapsed}秒`);
             else onStatus(`云端排队 · 前面 ${state.position} 张 · 本任务已等 ${elapsed<60?elapsed+'秒':Math.floor(elapsed/60)+'分'+elapsed%60+'秒'}`);
-            await sleep(pollMs??queuePollMs(state.position));
+            await sleep(pollMs??queuePollMs(state.position,state.status==='cooldown'?state.cooldown_remaining_ms:0));
             try{stateCheckedAt=now();state=await call('/my-turn');}
             catch(error){
                 // New tasks stop when their identity expires. Retain the old

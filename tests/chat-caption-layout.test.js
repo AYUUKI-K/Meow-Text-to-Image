@@ -24,14 +24,16 @@ test('plain chat captions keep images close, render decorated titles and wrap wi
      variant==='plain'?'✦·中央空调先生的公开处刑·(￣▽￣)ゞ·✦':
      variant==='long'?'很长的手机插图标题'.repeat(12):variant==='decorated'?'✦✧✦·测试插图标题·(๑´ڡ๑)·✦✧✦':'手机插图标题';
     const block=variant==='stored'?`image###${embedDrawingTitle(title)}scene###`:variant==='plain'?`image###\n${title}\nscene###`:`┈┈${title}┈┈\n\n\nimage###scene###`;
-    await page.evaluate(async({rule,block})=>{
+    await page.evaluate(async({rule,block,hideSize})=>{
      const p=window.preview,source=`正文开头。\n\n${block}\n\n正文结尾。`,pattern=new RegExp(rule.findRegex.slice(1,rule.findRegex.lastIndexOf('/')),'gi');
      p.chat.splice(0,p.chat.length,{name:'Layout fixture',mes:source,miao_nai_image_swipes:{0:{'body:0:scene':{url:'/fixture-image/portrait.svg',request:{width:832,height:1216}}}}});
      const converter=new showdown.Converter({simpleLineBreaks:true});
-     document.getElementById('chat').innerHTML='<div class="mes" mesid="0"><div class="mes_text">'+converter.makeHtml(source.replace(pattern,rule.replaceString))+'</div></div>';
+     const end=hideSize.findRegex.lastIndexOf('/');
+     const visible=source.replace(new RegExp(hideSize.findRegex.slice(1,end),hideSize.findRegex.slice(end+1)),hideSize.replaceString);
+     document.getElementById('chat').innerHTML='<div class="mes" mesid="0"><div class="mes_text">'+converter.makeHtml(visible.replace(pattern,rule.replaceString))+'</div></div>';
      document.getElementById('report').hidden=true;
      await p.emit('MESSAGE_UPDATED',0);
-    },{rule,block});
+    },{rule,hideSize:rules.find(entry=>entry.scriptName.includes('隐藏画幅')),block:variant==='decorated'?block.replace('image###scene','image###\n[[miao-size:portrait]]\nscene'):block});
     const image=page.locator('.miao-image-card>img');await image.waitFor();await image.evaluate(img=>img.decode());
     const metrics=await page.evaluate(()=>{
      const caption=document.querySelector('.miao-image-caption'),image=document.querySelector('.miao-image-card>img'),root=document.querySelector('.mes_text');
@@ -40,7 +42,7 @@ test('plain chat captions keep images close, render decorated titles and wrap wi
     assert.ok(metrics.gap>=0&&metrics.gap<=12,JSON.stringify({width,variant,tt,...metrics}));
     assert.equal(metrics.whiteSpace,'normal');assert.ok(metrics.overflow<=1);assert.ok(metrics.fontSize<metrics.rootFontSize);assert.equal(metrics.captionText,title);assert.equal(metrics.children,0);assert.equal(await page.locator('.miao-image-caption details,.miao-image-caption summary').count(),0);assert.equal(metrics.text.includes('</span>'),false);assert.ok(metrics.text.includes('正文结尾。'));assert.equal(parseBodyBlocks(metrics.source)[0].prompt,'scene');
     assert.equal(metrics.text.split(title).length-1,1);
-    assert.doesNotMatch(metrics.text,/miao-title|image###/);
+    assert.doesNotMatch(metrics.text,/miao-title|image###|miao-size/);
     if(['long','stored'].includes(variant)&&width<500)assert.ok(metrics.captionHeight>24,'long captions must wrap rather than truncate');
     if(tt&&width===375&&variant==='decorated'){await mkdir('docs/local',{recursive:true});await page.screenshot({path:'docs/local/caption-plain-mobile.png'});}
    }

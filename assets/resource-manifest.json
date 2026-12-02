@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "version": "2.3.0-1201",
-  "revision": 2026120101,
+  "revision": 2026120102,
   "worldName": "[喵喵]文生图 2.3.0",
-  "worldSHA256": "3b1e91b765c5c9b3d17a98a0919ede66d9ffe5aa7d5faf3ed93ac38b69ada19d",
-  "regexSHA256": "2677ce390279f687e6873acf940635d1e5becd546b7458532f3adc718b32711f"
+  "worldSHA256": "96e91099e3e50ca1571842e68332f2140f6b0dbafc57c44fba4c8c915d091886",
+  "regexSHA256": "0f56dcdd0e6ae7b1825fa55d8e0c16c84ccc94cb5f994e9e4d7b151b3c753305"
 }

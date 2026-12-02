@@ -90,7 +90,7 @@ test('bundled pack contains the 2.3.0 worldbook and matching regex checksums',as
     assert.match(book.entries[3].content,/彩蛋对白按 Text: 格式另起一行/);
     assert.match(book.entries[4].content,/默认用简短英文，特殊需求时候使用中文和日文/);
     assert.ok(book.entries[10].content.includes('easter_egg'));
-    assert.deepEqual(rules.map(rule=>rule.scriptName),['喵喵文生图1-去标签-1024','喵喵文生图2-去imagethink-1024','喵喵文生图3-居中美化-1107','喵喵文生图4-彩蛋介绍美化-1024']);
+    assert.deepEqual(rules.map(rule=>rule.scriptName),['喵喵文生图1-去标签-1024','喵喵文生图2-去imagethink-1024','喵喵文生图3-居中美化-1107','喵喵文生图4-彩蛋介绍美化-1024','喵喵文生图5-隐藏画幅-1201']);
     assert.deepEqual(mergeWorldEntries(mergeWorldEntries({entries:{}},book),book),mergeWorldEntries({entries:{}},book));
-    assert.equal(mergeRegexRules(mergeRegexRules([],rules),rules).length,4);
+    assert.equal(mergeRegexRules(mergeRegexRules([],rules),rules).length,5);
 });

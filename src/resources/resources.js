@@ -1,7 +1,7 @@
 import {preserveWorldMacros} from './world-macros.js';
 import {randomId} from '../platform/browser-crypto.js';
 import {promptTemplates} from '../prompts/prompt-templates.js';
-export const BUNDLED_RESOURCES={"schema":1,"version":"2.3.0-1201","revision":2026120101,"worldName":"[喵喵]文生图 2.3.0","worldSHA256":"3b1e91b765c5c9b3d17a98a0919ede66d9ffe5aa7d5faf3ed93ac38b69ada19d","regexSHA256":"2677ce390279f687e6873acf940635d1e5becd546b7458532f3adc718b32711f"};
+export const BUNDLED_RESOURCES={"schema":1,"version":"2.3.0-1201","revision":2026120102,"worldName":"[喵喵]文生图 2.3.0","worldSHA256":"96e91099e3e50ca1571842e68332f2140f6b0dbafc57c44fba4c8c915d091886","regexSHA256":"0f56dcdd0e6ae7b1825fa55d8e0c16c84ccc94cb5f994e9e4d7b151b3c753305"};
 export const RESOURCE_VERSION=BUNDLED_RESOURCES.version;
 export const WORLD_NAME=BUNDLED_RESOURCES.worldName;
 const drawingEntryTitles=new Set([...Object.values(promptTemplates).map(entry=>entry.comment),'使用说明']);
@@ -55,7 +55,7 @@ export function mergeWorldEntries(existing,incoming,{preserveMacros=false,preser
     const merged={...structuredClone(existing),...structuredClone(incoming),entries};
     return preserveMacros?preserveWorldMacros(existing,merged):merged;
 }
-const regexFamily=name=>/^喵喵文生图[1-4]-/.test(name||'')?name.replace(/-\d{4}$/,''):null;
+const regexFamily=name=>/^喵喵文生图[1-5]-/.test(name||'')?name.replace(/-\d{4}$/,''):null;
 export function validateRegexRules(incoming){
     const list=Array.isArray(incoming)?incoming:[incoming];
     for(const rule of list)if(!rule||typeof rule.findRegex!=='string'||!rule.findRegex||typeof rule.replaceString!=='string')throw Error('不是有效的酒馆正则文件');

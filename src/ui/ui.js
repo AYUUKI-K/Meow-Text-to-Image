@@ -473,6 +473,10 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
             const varietyToggle=node('label',undefined,'miao-switch-row'),varietyCheck=node('input');varietyCheck.type='checkbox';varietyCheck.disabled=!supportsVarietyBoost(p.model);varietyCheck.checked=!varietyCheck.disabled&&p.varietyBoost===true;
             varietyCheck.onchange=()=>{p.varietyBoost=varietyCheck.checked;save();};varietyToggle.append(node('span','多样性'),varietyCheck);params.append(varietyToggle);
             if(varietyCheck.disabled)params.append(node('p','当前模型不支持多样性','miao-muted'));
+            const sizeToggle=node('label',undefined,'miao-switch-row'),sizeCheck=node('input');
+            sizeCheck.type='checkbox';sizeCheck.checked=p.autoSize===true;
+            sizeCheck.onchange=()=>{p.autoSize=sizeCheck.checked;save();};
+            sizeToggle.append(node('span','尺寸自动匹配'),sizeCheck);params.append(sizeToggle);
             const sizes=node('div',undefined,'miao-size-options');params.append(sizes);
             for(const preset of sizePresets){const b=action(sizes,preset.name,()=>{p.width=preset.width;p.height=preset.height;save();render();});b.append(node('small',`${preset.width}×${preset.height}`));b.classList.add('miao-size-preset');b.dataset.selected=String(p.width===preset.width&&p.height===preset.height);b.setAttribute('aria-pressed',b.dataset.selected);}
             const grid=node('div',undefined,'miao-grid');params.append(grid);

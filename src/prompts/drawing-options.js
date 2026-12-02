@@ -97,6 +97,7 @@ export function worldDrawingPolicy(config, eggDialogue) {
     const eggMarker = String((versionTwo ? config.params.eggMarker : config?.fixed?.彩蛋标签) ?? '').trim();
     return [
         drawingOutputRule({...options,eggDialogue}),
+        '每张图在绘图起始标签后先写一行画幅标记，再写英文画面 tag。按构图选一个：多人并排或横向场景用 [[miao-size:landscape]]，全身或纵向动作用 [[miao-size:portrait]]，居中头像或紧凑特写用 [[miao-size:square]]。居中对称的单主体特写优先方图，画外人物与远处背景不决定画幅。彩蛋也逐图选择。',
         options.egg && versionTwo && sharedDrawingText(treeText(config,'egg')),
         options.title && `${mainDrawingTitleRule} 标题风格：${options.titleStyle}。`,
         options.egg && eggMarker && `彩蛋 tag 前，单独一行输出 ${eggMarker}。`,

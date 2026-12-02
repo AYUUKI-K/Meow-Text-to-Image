@@ -30,7 +30,10 @@ export function queueJSON(url,{method='GET',body}={}, options={}){
 // using server-side network settings, without forwarding the user's credentials.
 export function createQueueTransport({getHeaders=()=>({'Content-Type':'application/json'}),allowRelay=()=>true,fetchImpl=(...args)=>fetch(...args),timeoutMs=15000,now=Date.now}={}){
     const routes=new Map();
-    const visit=(url,timeout=timeoutMs)=>readJSON('/api/search/visit',{method:'POST',credentials:'same-origin',headers:{...getHeaders(),'Content-Type':'application/json'},body:JSON.stringify({url,html:false})},{fetchImpl,timeoutMs:timeout});
+    const visit=async(url,timeout=timeoutMs)=>{
+        try{return await readJSON('/api/search/visit',{method:'POST',credentials:'same-origin',headers:{...getHeaders(),'Content-Type':'application/json'},body:JSON.stringify({url,html:false})},{fetchImpl,timeoutMs:timeout});}
+        catch(error){error.relayUnavailable=true;throw error;}
+    };
     const throughServer=async(root,op,body,timeout)=>{
         if(op==='ping'){const result=await visit(root+'/ping',timeout);if(result.ready!==true||result.relay!==1)throw invalidResponse('SillyTavern 服务端转接不可用，请联系管理员更新队列服务',result);return result;}
         const input={key_hash:body.key_hash,user_id:body.user_id,task_id:body.task_id};
@@ -39,7 +42,7 @@ export function createQueueTransport({getHeaders=()=>({'Content-Type':'applicati
         if(body.lock_token&&(['complete','leave-queue','begin-generation','retry-generation','finish'].includes(op)||op==='my-turn'&&body.generation_timeout_ms!==undefined))input.release_proof=await sha256(body.lock_token+'\0release');
         const relay=new URL(root+'/relay');relay.searchParams.set('op',op);relay.searchParams.set('data',JSON.stringify(input));
         const result=await visit(relay.href,timeout);
-        if(!Number.isInteger(result.relay_status)||result.relay_status<200||result.relay_status>599||!result.body||typeof result.body!=='object'||Array.isArray(result.body))throw Object.assign(stageError('queue',Error('SillyTavern 服务端转接返回无效队列内容，请联系管理员更新队列服务')),{status:responseStatuses.get(result)});
+        if(!Number.isInteger(result.relay_status)||result.relay_status<200||result.relay_status>599||!result.body||typeof result.body!=='object'||Array.isArray(result.body))throw invalidResponse('SillyTavern 服务端转接返回无效队列内容，请联系管理员更新队列服务',result);
         if(result.relay_status>=400)throw httpRequestError({source:'queue',status:result.relay_status,body:JSON.stringify(result.body)});
         return result.body;
     };
@@ -51,7 +54,7 @@ export function createQueueTransport({getHeaders=()=>({'Content-Type':'applicati
         if(allowRelay()&&route?.relay){
             try{return await throughServer(root,op,options.body,Math.max(1,budget*2/3));}
             catch(error){
-                if(!['TypeError','TimeoutError','AbortError'].includes(error.name)&&error.code!=='invalid-queue-response')throw error;
+                if(!error.relayUnavailable&&error.code!=='invalid-queue-response')throw error;
                 let result;try{result=await queueJSON(url,options,{fetchImpl,timeoutMs:remaining()});}catch(direct){direct.message=queueConnectionError(op,direct,error).message;throw direct;}
                 if(op==='ping'&&result.ready!==true)throw invalidResponse('队列未返回就绪状态，请检查地址',result);
                 routes.delete(root);return result;
@@ -60,11 +63,15 @@ export function createQueueTransport({getHeaders=()=>({'Content-Type':'applicati
         try{const result=await queueJSON(url,options,{fetchImpl,timeoutMs:allowRelay()?Math.min(5000,Math.max(1,budget/3)):budget});if(op==='ping'&&result.ready!==true)throw invalidResponse('队列未返回就绪状态，请检查地址',result);return result;}
         catch(error){
             if(!allowRelay()||!['TypeError','TimeoutError','AbortError'].includes(error.name)&&error.code!=='invalid-queue-response')throw error;
-            if(route?.failedAt!==undefined&&now()-route.failedAt<60000)throw route.error;
+            if(op!=='ping' && route?.incompatibleUntil>now())throw queueConnectionError(op,error,route.incompatibility);
             let ping;
             try{ping=await visit(root+'/ping',Math.min(5000,Math.max(1,remaining()/2)));}
-            catch(relay){const failed=queueConnectionError(op,error,relay);routes.set(root,{failedAt:now(),error:failed});throw failed;}
-            if(ping.ready!==true||ping.relay!==1){const failed=queueConnectionError(op,error,invalidResponse('当前云端尚未支持转接，请联系管理员更新队列服务。',ping));routes.set(root,{failedAt:now(),error:failed});throw failed;}
+            catch(relay){throw queueConnectionError(op,error,relay);}
+            if(ping.ready!==true||ping.relay!==1){
+                const incompatibility=invalidResponse('当前云端尚未支持转接，请联系管理员更新队列服务。',ping);
+                routes.set(root,{incompatibleUntil:now()+60000,incompatibility});
+                throw queueConnectionError(op,error,incompatibility);
+            }
             routes.set(root,{relay:true});
             if(op==='ping')return ping;
             try{return await throughServer(root,op,options.body,remaining());}catch(relay){const summary=queueConnectionError(op,error,relay);relay.message=summary.message;throw relay;}

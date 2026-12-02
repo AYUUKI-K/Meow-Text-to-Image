@@ -199,13 +199,13 @@ test('the Electronic Ghost example shows a title for every enabled drawing, incl
     assert.match(enabled,/<title>✦·窗边晨光·\(｡•ᴗ•｡\)·✦<\/title>/);
     assert.doesNotMatch(enabled,/┈┈/);
     assert.ok(draws.slice(0,2).every(([draw])=>!draw.includes('Text:')));
-    assert.match(draws[2][0],/<draw egg="true">[\s\S]*english text\nText: Where's my tea\?###<\/tags>\s*<egg_description>/);
+    assert.match(draws[2][0],/<draw egg="true" frame="landscape">[\s\S]*english text\nText: Where's my tea\?###<\/tags>\s*<egg_description>/);
     assert.match(example({egg:true,eggDialogue:'original'}),/english text\nText: Where's my tea\?###<\/tags>/);
     assert.doesNotMatch(example({egg:true,eggDialogue:'none'}),/Text:/);
     assert.doesNotMatch(example({title:false,egg:false}),/<title>|egg="true"|<egg_description>|Text:/);
     const count={min:0,max:0,text:'0'};
     const eggOnly=example({count,title:false,egg:true,eggDescription:false,eggDialogue:'none'});
-    assert.match(eggOnly,/<draw egg="true">/);
+    assert.match(eggOnly,/<draw egg="true" frame="landscape">/);
     assert.doesNotMatch(eggOnly,/after=|quote=|<title>|<egg_description>|Text:/);
 });
 
@@ -221,7 +221,7 @@ test('the bundled preset explains the fixed feature mapping and keeps the call i
             assert.match(wire,/\$苏禾\$ = white hair, blue eyes, long hair\n\$温枝\$ = purple hair/);
             assert.match(wire,/绑定角色组在调用记号之后只补本段可见的服饰、表情和动作/);
             assert.match(wire,/\(girlA:1\.2, \$角色名\$, school uniform, smile, standing\)/);
-            const example=wire.match(/<draw after="P01" quote="推开窗户">[\s\S]*?<\/draw>/)?.[0];
+            const example=wire.match(/<draw after="P01" quote="推开窗户" frame="portrait">[\s\S]*?<\/draw>/)?.[0];
             assert.match(example,/<tags>image###sfw, 1girl,[^<]+\(girlA:1\.2, \$苏禾\$, school uniform, smile, standing, opening window\)###<\/tags>/);
             assert.doesNotMatch(example,/white hair|blue eyes|long hair|purple hair/);
             return new Response(null,{status:503});

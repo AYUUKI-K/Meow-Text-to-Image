@@ -1,5 +1,7 @@
 import {electronicGhostTagLibrary} from './electronic-ghost-tags.js';
 
+import {framingGuide} from '../core/drawing-size.js';
+
 export const electronicGhost = {
     name: '电子幽灵1.10',
     entries: [
@@ -14,6 +16,7 @@ export const electronicGhost = {
             role: 'system',
             content: `选能看清人物脸部和互动的关键瞬间，优先有表情变化、视线交流或道具交接的画面。各张图应体现不同剧情节点。每张普通图只描绘一个瞬间，避免把先后动作塞进同一画面。
 以当前段落为准。历史、人设和世界书用于理解身份、关系和场景，并给未绑定角色补足外貌。正文明确写出的临时服装、道具和姿势优先于设定默认值。
+${framingGuide} 每张图在 <draw> 的 frame 属性填写画幅。
 角色占画面主体，优先近景或半身构图。让每个角色自己的表情、视线、动作和互动对象明确可见。`,
             enabled: true,
         },
@@ -42,15 +45,15 @@ export const electronicGhost = {
             role: 'system',
             content: `仅用 <drawings> 返回配图。普通图按段尾编号落图，彩蛋使用独立条目。
 <drawings>
-  <draw after="P01" quote="推开窗户">
+  <draw after="P01" quote="推开窗户" frame="portrait">
     <title>✦·窗边晨光·(｡•ᴗ•｡)·✦</title>
     <tags>{{miao_image_start}}sfw, 1girl, morning light, (girlA:1.2, brown hair, sweater, smile, opening window){{miao_image_end}}</tags>
   </draw>
-  <draw after="P03" quote="拿起茶杯">
+  <draw after="P03" quote="拿起茶杯" frame="square">
     <title>✧·杯中茶香·(≧▽≦)·✧</title>
     <tags>{{miao_image_start}}sfw, teacup, holding cup, soft lighting{{miao_image_end}}</tags>
   </draw>
-  <draw egg="true">
+  <draw egg="true" frame="landscape">
     <title>☆·茶杯大冒险·(๑˃ᴗ˂)☆</title>
     <tags>{{miao_image_start}}chibi, playful smile, teacup{{miao_image_end}}</tags>
     <egg_description>今天的茶是胜利品。</egg_description>

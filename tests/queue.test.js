@@ -49,13 +49,14 @@ test('release retries survive multiple lost replies without regenerating or over
 });
 
 test('distant waiters poll less and return to fast polling near the front',async()=>{
- assert.equal(queuePollMs(1),5000);assert.equal(queuePollMs(64),15000);
+ assert.equal(queuePollMs(1),2000);assert.equal(queuePollMs(64),15000);
+ assert.equal(queuePollMs(1,40000),30000);assert.equal(queuePollMs(10,4500),4500);
  const waits=[],positions=[64,3,1];let generated=0;
  await runWithQueue({twoPhase:false,url:'https://queue.example',keyHash:hash('one'),sleep:async ms=>waits.push(ms),fetchImpl:async url=>{
   if(url.endsWith('/complete'))return Response.json({released:true});
   return Response.json(positions.length?{your_turn:false,position:positions.shift()}:{your_turn:true,lock_token:'lease'});
  },generate:async()=>{generated++;}});
- assert.deepEqual(waits,[15000,10000,5000]);assert.equal(generated,1);
+ assert.deepEqual(waits,[15000,8000,2000]);assert.equal(generated,1);
 });
 
 test('a backgrounded phone rejoins an expired waiting task before any image request',async()=>{

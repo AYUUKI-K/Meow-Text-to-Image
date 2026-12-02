@@ -66,5 +66,22 @@
     "substituteRegex": 0,
     "minDepth": null,
     "maxDepth": null
+  },
+  {
+    "id": "4c3fd25e-0122-4de7-96d3-fab038a14e24",
+    "scriptName": "喵喵文生图5-隐藏画幅-1201",
+    "disabled": false,
+    "runOnEdit": true,
+    "findRegex": "/\\[\\[miao-size:[^\\]\\r\\n]{0,40}\\]\\][\\t ]*(?:\\r?\\n)?/gi",
+    "trimStrings": [],
+    "replaceString": "",
+    "placement": [
+      2
+    ],
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null,
+    "markdownOnly": true,
+    "promptOnly": true
   }
 ]

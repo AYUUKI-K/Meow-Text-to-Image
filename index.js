@@ -111,6 +111,11 @@ let settingsPopup=null,pendingSettingsConfirm=null,autoSession=null,floatingDisp
 let secondarySession=null,secondaryJob=null;
 let secondaryRequestPreview=null;
 const secondaryWorldInfo=new WeakMap();
+const secondaryFeedback=new WeakMap();
+function setSecondaryFeedback(message, text, swipe=message.swipe_id??0){
+    secondaryFeedback.set(message,{swipe,text});
+    scheduleRender(false);
+}
 const knownSecondaryFloors=new WeakSet();
 const save=()=>ctx().saveSettingsDebounced();
 if(generationOptionsMigrated||connectionMigrated||generationModeMigrated)ctx().saveSettingsDebounced();
@@ -392,7 +397,7 @@ function startGeneration(message,block,{automatic=false,egg=false,requiresFinalE
     const existing=running.get(taskId)||taskFor(message,block);if(existing)return existing.promise;
     const {profile,profileId,profileName,source:profileSource}=selectGenerationProfile(settings,{egg});
     requiresFinalEggTag=profileSource==='egg'&&requiresFinalEggTag;
-    const request=buildRequest(profile,expandRoleTags(block.prompt,roleList(roleBindingSnapshot().text)));
+    const request=buildRequest(profile,expandRoleTags(block.prompt,roleList(roleBindingSnapshot().text)),block.frame);
     request.vibes=selectVibes(profile,settings.vibeLibrary);
     const storage={root:validateFolder(settings.folder),context:archiveContext(ctx())};
     if(autoSession?.chat===chat)autoSession.attempted.add(taskId);
@@ -655,6 +660,13 @@ function renderAll() {
         // Streaming markdown is continually rebuilt by ST. Generate in the
         // background and insert cards only after its final message render.
         if(streamActive&&generationChat===currentChat()&&message===latestImageMessage(ctx().chat))return;
+        const feedback=secondaryFeedback.get(message);
+        const label=feedback?.swipe===(message.swipe_id??0)?feedback.text:'';
+        let status=mes.querySelector('.miao-secondary-feedback');
+        if(label){
+            if(!status){status=el('div',undefined,'miao-secondary-feedback');status.setAttribute('role','status');root.after(status);}
+            if(status.textContent!==label)status.textContent=label;
+        }else status?.remove();
         const found=blocks(message),existing=[...root.querySelectorAll('.miao-image-card')],used=new Set();
         for(const block of found) {
             const card=makeCard(message,block);
@@ -1240,20 +1252,34 @@ async function refreshSecondaryMessage(message){
 }
 async function runSecondaryTags(message,{manual=false}={}){
     const connection=settings.secondaryTagAPI,chat=currentChat(),swipe=message.swipe_id??0,text=message.mes;
+    const originalIndex=ctx().chat.indexOf(message);
+    let expectedText=text;
     const matchesTarget=()=>{
         const messages=ctx().chat;
+        // Some hosts replace the message object when saving or re-rendering.
+        const live=messages[originalIndex];
+        if(live!==message && live && message.send_date!=null && live.send_date===message.send_date &&
+            currentChat()===chat && live.name===message.name && (live.swipe_id??0)===swipe &&
+            live.mes===expectedText && assistantMessage(live)){
+            if(secondaryFeedback.has(message))secondaryFeedback.set(live,secondaryFeedback.get(message));
+            if(secondaryWorldInfo.has(message))secondaryWorldInfo.set(live,secondaryWorldInfo.get(message));
+            if(secondaryRequestPreview?.message===message)secondaryRequestPreview.message=live;
+            knownSecondaryFloors.add(live);
+            message=live;
+        }
         return manual===manualSecondaryGeneration(settings)&&assistantMessage(message)&&
             (manual?messages.includes(message):message===latestImageMessage(messages));
     };
     if(secondaryJob?.controller.signal.aborted)secondaryJob=null;
-    if(!settings.enabled||!secondaryEnabled(settings)||!connection||(!manual&&secondarySession)||secondaryJob||!matchesTarget())return;
+    if(!settings.enabled||!secondaryEnabled(settings)||(!manual&&secondarySession)||secondaryJob||!matchesTarget())return;
+    if(!connection){setSecondaryFeedback(message,'副 API 尚未配置');throw Error('请在「资源」页配置副API');}
+    if(getCurrentUserHandle()!==directUser){setSecondaryFeedback(message,'酒馆用户已切换，请刷新页面');throw Error('酒馆用户已切换，请刷新页面后重试');}
     const library=settings.secondaryTagPresets,preset=activeSecondaryPreset(readSecondaryLibrary(settings));
     const inline=inlineSecondaryPreset(preset),capture=captureSettings(),initialBlocks=inline?blocks(message):[];
     const promptConfig=settings.promptConfig,output=drawingOptions(promptConfig);
     const binding=roleBindingSnapshot();
     if(!text?.trim())return;
     const controller=new AbortController();
-    let expectedText=text;
     const current=()=>{
         if(!settings.enabled||!secondaryEnabled(settings)||settings.secondaryTagAPI!==connection||settings.secondaryTagPresets!==library||getCurrentUserHandle()!==directUser||
             settings.promptConfig!==promptConfig||capture.start!==settings.startTag||capture.end!==settings.endTag||chat!==currentChat()||
@@ -1261,8 +1287,9 @@ async function runSecondaryTags(message,{manual=false}={}){
         const latest=roleBindingSnapshot();
         return latest.scope.cardId===binding.scope.cardId&&latest.scope.chatId===binding.scope.chatId&&latest.text===binding.text;
     };
-    const job={controller,message,swipe,current,manual};
+    const job={controller,get message(){return message;},swipe,current,manual};
     secondaryJob=job;
+    setSecondaryFeedback(message,'副 API 正在准备提示词…');
     renderAll();
     const timeout=setTimeout(()=>controller.abort(Error('副API 生成提示词超时')),150000);
     const cancelled=new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(controller.signal.reason),{once:true}));
@@ -1313,6 +1340,7 @@ async function runSecondaryTags(message,{manual=false}={}){
                 if(inline&&!anchors.paragraphs.length&&remaining>0)throw Error('出站正则处理后的正文无法对应到存档段落');
                 return;
             }
+            setSecondaryFeedback(message,'副 API 正在生成提示词…');
             notices.info('副API 正在生成绘图提示词…','喵喵文生图');
             const tags=await requestSecondaryTags({...connection,maxTags:count.max,preset,capture,output:requestOutput},key,prepared.text,{
                 signal:controller.signal,macros,roleTags,
@@ -1324,7 +1352,8 @@ async function runSecondaryTags(message,{manual=false}={}){
             return {tags,anchors,count};
         };
         const returned=await Promise.race([request(),cancelled]);
-        if(!returned||!current()||controller.signal.aborted)return;
+        if(!current()||controller.signal.aborted)return;
+        if(!returned){setSecondaryFeedback(message,'本楼已有所需提示词');return;}
         let roleError;
         const tags=returned.tags.filter(({prompt})=>{
             try{expandRoleTags(prompt,roleTags);return true;}
@@ -1339,7 +1368,7 @@ async function runSecondaryTags(message,{manual=false}={}){
         });
         if(!plan.inserted.length&&!plan.sidecar.length){
             if(inline)throw Error('副API 未返回可用的绘图提示词');
-            return;
+            setSecondaryFeedback(message,'本楼已有相同提示词');return;
         }
         expectedText=plan.text;
         try{
@@ -1349,6 +1378,7 @@ async function runSecondaryTags(message,{manual=false}={}){
         }catch(error){expectedText=text;throw error;}
         if(!current())return;
         if(secondaryRequestPreview?.message===message)secondaryRequestPreview.text=plan.text;
+        setSecondaryFeedback(message,`副 API 已保存 ${plan.inserted.length+plan.sidecar.length} 个提示词`);
         if(plan.inserted.length)await refreshSecondaryMessage(message);
         if(!current())return;
         if(inline){
@@ -1369,16 +1399,28 @@ async function runSecondaryTags(message,{manual=false}={}){
             }
         }
     }catch(error){
-        if(current()&&error?.name!=='AbortError')notices.error(error.message||'副API 生成提示词失败','副API 生成提示词失败',{escapeHtml:true});
+        if(current() && (!controller.signal.aborted || error?.name!=='AbortError')){
+            const detail=error.message||'副 API 未能生成或保存提示词';
+            setSecondaryFeedback(message,detail);
+            notices.error(detail,'副API 生成提示词失败',{escapeHtml:true});
+        }
     }finally{
         clearTimeout(timeout);
-        if(secondaryJob===job)secondaryJob=null;
+        if(secondaryJob===job){
+            if(secondaryFeedback.get(message)?.text.startsWith('副 API 正在')){
+                const visibleTarget=chat===currentChat() && (message.swipe_id??0)===swipe && matchesTarget() && secondaryEnabled(settings);
+                const detail=visibleTarget?'正文或出词配置已变化，副 API 任务已取消':'副 API 任务已取消';
+                setSecondaryFeedback(message,detail,swipe);
+                if(visibleTarget)notices.warning(detail,'副API');
+            }
+            secondaryJob=null;
+        }
         renderAll();
     }
 }
 
 function secondaryReady(){
-    return settings.enabled&&secondaryEnabled(settings)&&!!settings.secondaryTagAPI;
+    return settings.enabled&&secondaryEnabled(settings);
 }
 function stoppedSecondaryStream(host,messageId){
     const processor=host.streamingProcessor;
@@ -1386,10 +1428,11 @@ function stoppedSecondaryStream(host,messageId){
 }
 function isNewSecondaryReply(session,message){
     if(message!==session.message)return true;
-    return ['swipe','continue'].includes(session.type)&&
+    const wasPlaceholder=!session.text?.trim() || session.text.trim()==='...';
+    return (wasPlaceholder || ['swipe','continue','regenerate','appendFinal'].includes(session.type))&&
         (message.mes!==session.text||(message.swipe_id??0)!==session.swipe);
 }
-function scheduleSecondaryFinish(session){
+function scheduleSecondaryFinish(session,delay=0){
     if(!session||session.scheduled)return;
     session.scheduled=true;
     // Give a stop event from the same host turn a chance to cancel this reply.
@@ -1401,19 +1444,34 @@ function scheduleSecondaryFinish(session){
             secondarySession=null;return;
         }
         const processor=host.streamingProcessor;
-        if(processor?.messageId===host.chat.length-1&&processor.isFinished===false)return;
-        if(session.streaming&&!session.finalReply)return;
+        const matchingProcessor=processor?.messageId===host.chat.length-1?processor:null;
         const text=message?.mes?.trim();
+        const awaitingBody=session.ended && message && message.role!=='tool' && (!text||text==='...');
+        if(awaitingBody || matchingProcessor?.isFinished===false || session.streaming&&!session.finalReply&&!(session.ended&&matchingProcessor?.isFinished===true)){
+            if(session.ended || session.finalReply){
+                session.waitSince??=Date.now();
+                if(Date.now()-session.waitSince<(session.ended?15000:150000))scheduleSecondaryFinish(session,150);
+                else{
+                    secondarySession=null;
+                    if(message && !manualSecondaryGeneration(settings)){
+                        const detail=awaitingBody?'回复已结束，但楼层正文仍为空，副 API 尚未开始出词':'未收到完整回复的结束确认，副 API 尚未开始出词';
+                        setSecondaryFeedback(message,detail);notices.error(detail,'副API');
+                    }
+                }
+            }
+            return;
+        }
         if(!message||message.role==='tool'||!text||text==='...')return;
-        if(session.finalReply&&session.finalReply!==message)return;
+        if(session.finalReply&&session.finalReply!==message &&
+            (session.finalIndex!==host.chat.length-1 || session.finalSwipe!==(message.swipe_id??0) || session.finalReply.mes!==message.mes))return;
         if(!isNewSecondaryReply(session,message))return;
         // ENDED may happen while the host is still publishing the new floor.
         // Keep the session available until a valid reply is present.
         secondarySession=null;
         knownSecondaryFloors.add(message);
         secondaryWorldInfo.set(message,{chat:session.chat,text:message.mes,swipe:message.swipe_id??0,content:session.worldInfo??''});
-        if(!manualSecondaryGeneration(settings))void runSecondaryTags(message);
-    },0);
+        if(!manualSecondaryGeneration(settings))void guard(()=>runSecondaryTags(message))();
+    },delay);
 }
 function receiveSecondaryReply(event,messageId,type){
     const host=ctx(),index=Number(messageId);
@@ -1428,6 +1486,8 @@ function receiveSecondaryReply(event,messageId,type){
     if(!secondarySession){
         const finalRender=event==='CHARACTER_MESSAGE_RENDERED'&&['normal','regenerate','reply','swipe','continue','appendFinal'].includes(type);
         if(event!=='MESSAGE_RECEIVED'&&!finalRender)return;
+        // Saving can replace the floor and emit a second final render before saveChat resolves.
+        if(secondaryJob?.current()&&secondaryJob.message===message)return;
         const known=knownSecondaryFloors.has(message);
         knownSecondaryFloors.add(message);
         if(known||!secondaryReady())return;
@@ -1436,8 +1496,9 @@ function receiveSecondaryReply(event,messageId,type){
     }
     if(secondarySession.chat!==currentChat()||!isNewSecondaryReply(secondarySession,message))return;
     // Untyped render events also occur during streaming and swipe navigation.
-    if(event==='CHARACTER_MESSAGE_RENDERED'&&!type&&secondarySession.finalReply!==message)return;
+    if(event==='CHARACTER_MESSAGE_RENDERED'&&!type&&!secondarySession.ended&&secondarySession.finalReply!==message)return;
     secondarySession.finalReply=message;
+    secondarySession.finalIndex=index;secondarySession.finalSwipe=message.swipe_id??0;
     knownSecondaryFloors.add(message);
     scheduleSecondaryFinish(secondarySession);
 }
@@ -1567,7 +1628,10 @@ async function init() {
         if(stoppedSecondaryStream(host,host.chat.length-1)){
             const message=latestImageMessage(host.chat);if(message)knownSecondaryFloors.add(message);
             secondarySession=null;
-        }else scheduleSecondaryFinish(secondarySession);
+        }else if(secondarySession){
+            if(!secondarySession.ended)secondarySession.waitSince=Date.now();
+            secondarySession.ended=true;scheduleSecondaryFinish(secondarySession);
+        }
         renderAll();if(same)autoLatest();
     });
     if(c.eventTypes.GENERATION_STOPPED)c.eventSource.on(c.eventTypes.GENERATION_STOPPED,()=>{

@@ -22,6 +22,7 @@ publicFiles.add('src/resources/tavern-resources.js');
 publicFiles.add('src/ui/interface-icons.js');
 publicFiles.add('src/chat/visible-message.js');
 publicFiles.add('src/prompts/drawing-options.js');
+publicFiles.add('src/core/drawing-size.js');
 publicFiles.add('src/chat/secondary-tags.js');
 publicFiles.add('tests/support/prompt-tree-preview.mjs');
 for(const name of ['tree-defaults','tree-settings'])publicFiles.add('src/prompts/'+name+'.js');

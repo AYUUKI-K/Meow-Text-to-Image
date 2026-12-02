@@ -5,12 +5,12 @@ import {blockSlot,moveSwipeImage,promptIdentity} from './swipe-history.js';
 
 function newSidecarTags(candidates,known,limit,egg) {
     const added=[];
-    for(const {prompt,title} of candidates){
+    for(const {prompt,title,frame} of candidates){
         if(added.length>=limit)break;
         const identity=promptIdentity(prompt);
         if(known.has(identity))continue;
         known.add(identity);
-        added.push({prompt,...(egg===undefined?{}:{egg}),...(title?{title}:{})});
+        added.push({prompt,...(frame?{frame}:{}),...(egg===undefined?{}:{egg}),...(title?{title}:{})});
     }
     return added;
 }

@@ -279,13 +279,21 @@ test('the secondary tag API sees only completed reply text and saves tags to the
             await page.evaluate(()=>window.preview.emit('GENERATION_ENDED',4));
             await page.waitForTimeout(100);
             assert.equal(requests.length,0,'an early ENDED event must not send a streaming draft');
-            await page.evaluate(async()=>{
-                await window.preview.emit('MESSAGE_RECEIVED',3,'normal');
-                await window.preview.emit('CHARACTER_MESSAGE_RENDERED',3,'normal');
-            });
+            await page.evaluate(async tt=>{
+                const p=window.preview;
+                if(tt)p.context.streamingProcessor={messageId:3,isFinished:false};
+                await p.emit('MESSAGE_RECEIVED',3,'normal');
+                await p.emit('CHARACTER_MESSAGE_RENDERED',3,'normal');
+            },tt);
+            if(tt){
+                await page.waitForTimeout(170);
+                assert.equal(requests.length,0,'the secondary must wait until the host finishes streaming');
+                await page.evaluate(()=>{window.preview.context.streamingProcessor.isFinished=true;});
+            }
             const secondary=page.locator('[data-miao-source=secondary]');
             await secondary.waitFor();
             assert.equal(await secondary.count(),1);
+            await page.locator('.miao-secondary-feedback').filter({hasText:'副 API 已保存 1 个提示词'}).waitFor();
             assert.equal(await page.getByRole('button',{name:'提取绘图 tag',exact:true}).count(),0);
             assert.equal(requests.length,1);
             assert.equal(requests[0].auth,'Bearer fixture-secondary-key');
@@ -409,10 +417,12 @@ test('the secondary tag API sees only completed reply text and saves tags to the
                 await page.evaluate(async()=>{
                     const p=window.preview;
                     p.settings.mode='auto';
+                    p.settings.hideNonErrorNotifications=true;
                     p.context.saveChat=async()=>false;
                     await window.completeSecondaryFixtureReply('Reply with an unsuccessful save');
                 });
                 await page.waitForFunction(()=>window.miaoTestToasts.some(t=>t.type==='error'&&t.message.includes('保存聊天失败')));
+                await page.locator('.miao-secondary-feedback').filter({hasText:'保存聊天失败'}).waitFor();
                 assert.equal(requests.length,5);
                 assert.deepEqual(await page.evaluate(()=>[Object.keys(window.preview.chat.at(-1).miao_nai_image_secondary_tags??{}),window.preview.calls.length]),[[],2]);
             }
@@ -445,7 +455,7 @@ test('manual secondary gestures extract the visible floor and only the image but
                     return;
                 }
                 await route.fulfill({headers:{'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type'},
-                    json:{choices:[{message:{content:`<drawings><draw after="P01" egg="true">START-FIG extra bonus END-FIG</draw><draw after="P03">START-FIG $其他存档角色$, walking END-FIG</draw><draw after="P02"><title>✧·试用标题·(≧▽≦)·✧</title><tags>START-FIG Scene Composition: warm light;Character 1 Prompt:${role}, sitting|centers:B3;Character 1 UC: outdoors;Character 2 Prompt: red hair, holding a book; END-FIG</tags></draw><draw after="P01">START-FIG extra shot END-FIG</draw><draw egg="true"><tags>┈┈简单彩蛋┈┈\nSTART-FIG 4koma, teacup, text, speech bubble, english text\nText: From $5 to $10?\n\nText: I owe you one!END-FIG</tags><egg_description>彩蛋 &amp; 茶</egg_description></draw></drawings>`}}]}});
+                    json:{choices:[{message:{content:`<drawings><draw after="P01" egg="true">START-FIG extra bonus END-FIG</draw><draw after="P03">START-FIG $其他存档角色$, walking END-FIG</draw><draw after="P02" frame="landscape"><title>✧·试用标题·(≧▽≦)·✧</title><tags>START-FIG Scene Composition: warm light;Character 1 Prompt:${role}, sitting|centers:B3;Character 1 UC: outdoors;Character 2 Prompt: red hair, holding a book; END-FIG</tags></draw><draw after="P01">START-FIG extra shot END-FIG</draw><draw egg="true"><tags>┈┈简单彩蛋┈┈\nSTART-FIG 4koma, teacup, text, speech bubble, english text\nText: From $5 to $10?\n\nText: I owe you one!END-FIG</tags><egg_description>彩蛋 &amp; 茶</egg_description></draw></drawings>`}}]}});
             });
             await page.goto(base+'/?settings-smoke'+(tt?'&tt':''));
             await page.evaluate(tt=>{
@@ -461,6 +471,7 @@ test('manual secondary gestures extract the visible floor and only the image but
                     }});
                 p.context.powerUserSettings.persona_description='{{user}} 穿蓝色外套。';
                 Object.assign(p.settings,{mode:'manual',cloudQueue:false,eggProfileEnabled:false});
+                p.settings.profiles[p.settings.active].autoSize=true;
             },tt);
             await page.locator('#miao-nai-menu').click();
             const nav=page.locator('.miao-overview:visible, .miao-tabs:visible');
@@ -592,7 +603,7 @@ test('manual secondary gestures extract the visible floor and only the image but
             assert.doesNotMatch(wire,/┈┈/);
             const [placed,original,updated]=await page.evaluate(()=>[window.preview.chat[0].mes,...window.preview.chat[0].swipes]);
             const boundary=placed.indexOf('<meowfm>');
-            assert.match(placed.slice(0,boundary),/把窗推开。\s+┈┈✧·试用标题·\(≧▽≦\)·✧┈┈\nSTART-FIGwarm light, \(\$试用人物\$, sitting\), \(red hair, holding a book\)END-FIG/);
+            assert.match(placed.slice(0,boundary),/把窗推开。\s+┈┈✧·试用标题·\(≧▽≦\)·✧┈┈\nSTART-FIG\[\[miao-size:landscape\]\]\nwarm light, \(\$试用人物\$, sitting\), \(red hair, holding a book\)END-FIG/);
             assert.doesNotMatch(placed,/Scene Composition|Character 1|centers|outdoors/);
             assert.match(placed.slice(0,boundary),/走到门口。\s+START-FIGextra shotEND-FIG\s+把窗推开。/);
             assert.match(placed.slice(boundary),/^<meowfm>彩蛋正文。<\/meowfm>\s+┈┈简单彩蛋┈┈\nSTART-FIG4koma, teacup, text, speech bubble, english text\nText: From \$5 to \$10\?\n\nI owe you one!END-FIG\s+<easter_egg>\s+彩蛋 &amp; 茶/);
@@ -634,7 +645,13 @@ test('manual secondary gestures extract the visible floor and only the image but
             assert.equal(generated.length,3);
             const nai=generated.find(text=>text.includes('warm light'));
             assert.match(nai,/\(black hair, yellow eyes, sitting\), \(red hair, holding a book\)/);
-            assert.doesNotMatch(nai,/试用人物/);
+            assert.doesNotMatch(nai,/试用人物|miao-size/);
+            const canvas=await page.evaluate(()=>{
+                const request=window.preview.calls.find(call=>(call.prompt??call.input).includes('warm light'));
+                const {width,height}=request.parameters??request;
+                return [width,height];
+            });
+            assert.deepEqual(canvas,[1216,832]);
             assert.ok(await page.evaluate(()=>window.preview.calls.every(call=>!call.characters)));
             const bonus=generated.find(text=>text.includes('speech bubble'));
             assert.ok(generated.every(text=>!/miao-title|试用标题|简单彩蛋/.test(text)));
@@ -751,16 +768,27 @@ test('manual secondary gestures extract the visible floor and only the image but
 
             // A successful automatic reply can still need a card when the model
             // returned tags without usable anchors. It must enter the image queue.
-            const beforeAuto=await page.evaluate(async text=>{
+            const beforeAuto=await page.evaluate(async ({text,tt})=>{
                 const p=window.preview,id=p.chat.length;
                 const calls=p.calls.length;
-                p.context.saveChat=async()=>true;
-                p.chat.push({name:'Reply',mes:text});
+                p.context.saveChat=async()=>{
+                    p.chat[id]=structuredClone(p.chat[id]);
+                    p.context.saveChat=async()=>true;
+                    await p.emit('CHARACTER_MESSAGE_RENDERED',id,'normal');
+                    return true;
+                };
+                p.chat.push({name:'Reply',send_date:'2026-12-02T10:00:00',mes:'...'});
+                await p.emit('GENERATION_STARTED','normal',{},false);
+                if(tt){
+                    await p.emit('GENERATION_ENDED',id+1);
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                }
+                p.chat[id].mes=text;
                 document.getElementById('chat').insertAdjacentHTML('beforeend',`<div class="mes" mesid="${id}"><div class="mes_text"></div></div>`);
                 p.context.updateMessageBlock(id,p.chat[id]);
-                await p.emit('MESSAGE_RECEIVED',id,'normal');
+                if(!tt)await p.emit('MESSAGE_RECEIVED',id,'normal');
                 return {id,calls};
-            },fallbackText);
+            },{text:fallbackText,tt});
             await imageCards(beforeAuto.id).locator(':scope>img').waitFor();
             assert.deepEqual(await page.evaluate(({id,calls})=>{
                 const p=window.preview,request=p.calls.at(-1);

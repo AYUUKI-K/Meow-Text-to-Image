@@ -152,3 +152,37 @@ test('R16: ST derived-proof relay and TT direct support all retry attempts with 
   }else{assert.equal(visited.length,0);assert.equal(direct.filter(u=>u.endsWith('/retry-generation')).length,3);}
  }
 });
+
+test('rechecks the relay immediately after a temporary dual-route outage',async()=>{
+    let online=false;
+    const transport=createQueueTransport({fetchImpl:async url=>{
+        if(url.startsWith('https:') || !online)throw new TypeError('offline');
+        return Response.json({ready:true,relay:1});
+    }});
+    await assert.rejects(transport('https://queue.example/ping'),error=>error.name==='TypeError');
+    online=true;
+    assert.equal((await transport('https://queue.example/ping')).ready,true);
+});
+
+test('a cached Tavern relay outage can recover over direct without retrying a queue refusal',async()=>{
+    let online=false,upstreamRefused=false;
+    const direct=[];
+    const transport=createQueueTransport({fetchImpl:async url=>{
+        if(url.startsWith('https:')){
+            direct.push(url);
+            if(!online)throw new TypeError('offline');
+            return Response.json({your_turn:false,position:1});
+        }
+        if(!online)return Response.json({ready:true,relay:1});
+        if(upstreamRefused)return Response.json({relay_status:429,body:{error:'queue limit'}});
+        return new Response('Tavern unavailable',{status:502});
+    }});
+    await transport('https://queue.example/ping');
+    online=true;upstreamRefused=true;
+    const args=['https://queue.example/my-turn',{method:'POST',body:{}}];
+    await assert.rejects(transport(...args),error=>error.status===429);
+    assert.equal(direct.length,1);
+    upstreamRefused=false;
+    assert.equal((await transport(...args)).position,1);
+    assert.equal(direct.length,2);
+});

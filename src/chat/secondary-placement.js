@@ -1,4 +1,5 @@
 import {splitImageText} from '../novelai/novelai-presets.js';
+import {frameHeader, frameId, wrappedDrawing} from '../core/drawing-size.js';
 import {cleanDrawingTitle} from '../core/core.js';
 
 const captureMacros = /\{\{miao_image_(start|end)\}\}/g;
@@ -100,7 +101,9 @@ export function drawingResponse(text, capture, options) {
     const prefix = raw.startsWith(capture.start) ? null : /^┈{2,}([^\r\n]+?)┈{2,}\s*/.exec(raw);
     if (prefix) raw = raw.slice(prefix[0].length);
     const wrapped = raw.startsWith(capture.start) && raw.endsWith(capture.end);
-    const prompt = wrapped ? raw.slice(capture.start.length,-capture.end.length).trim() : fields.has('tags') ? raw : '';
+    const content = wrapped ? raw.slice(capture.start.length,-capture.end.length).trim() : fields.has('tags') ? raw : '';
+    const marker = frameHeader.exec(content);
+    const prompt = marker ? content.slice(marker[0].length).trim() : content;
     const substantive = [...draw.children].filter(child=>child.tagName!=='title');
     const invalidFields = new Set(substantive.map(child=>child.tagName)).size !== substantive.length ||
       substantive.some(child => !['tags','egg_description'].includes(child.tagName) || child.childElementCount);
@@ -114,7 +117,8 @@ export function drawingResponse(text, capture, options) {
       const quote = draw.getAttribute('quote');
       const egg = draw.getAttribute('egg') === 'true';
       if (egg && !options?.egg) continue;
-      const drawing = {anchor, prompt, tag: capture.start + prompt + capture.end};
+      const frame = frameId(draw.getAttribute('frame')) ?? frameId(marker?.[1]);
+      const drawing = {anchor, prompt, tag: wrappedDrawing(capture,prompt,frame), ...(frame?{frame}:{})};
       if (quote) drawing.quote = quote;
       const title = cleanDrawingTitle(fields.get('title')?.textContent.trim() || prefix?.[1] || '');
       if (options?.title && title) drawing.title = title;
@@ -123,7 +127,7 @@ export function drawingResponse(text, capture, options) {
         const dialogue = text.replace(/(?:\r?\n[ \t]*)+text:(?!:)[ \t]*/gi, '\n\n');
         if (dialogue !== text) {
           drawing.prompt = `${tags}\nText: ${dialogue}`;
-          drawing.tag = capture.start + drawing.prompt + capture.end;
+          drawing.tag = wrappedDrawing(capture,drawing.prompt,frame);
         }
         drawing.egg = true;
         const description = fields.get('egg_description')?.textContent.trim();

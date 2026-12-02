@@ -3,6 +3,7 @@ import {validateEndpoint} from '../novelai/nai-connection.js';
 import {replySlot} from './secondary-presets.js';
 import {createSecondaryMacroExpander} from './secondary-macros.js';
 import {captureMacroValues, captureTemplate, drawingResponse, resolveCapture} from '../chat/secondary-placement.js';
+import {framingGuide, wrappedDrawing} from '../core/drawing-size.js';
 import {drawingOutputRule} from './drawing-options.js';
 import {parseHeaderMacros} from '../resources/world-macros.js';
 import {hostFetch} from '../platform/host-fetch.js';
@@ -82,7 +83,7 @@ export function secondaryBody(text, mainPattern, format) {
 }
 
 export function extractSecondaryTags(content, limit, pattern = secondaryPattern) {
-    return parseBodyBlocks(content, pattern).slice(0, limit).map(block => ({prompt: flattenSecondaryPrompt(block.prompt)}));
+    return parseBodyBlocks(content, pattern).slice(0, limit).map(block => ({prompt: flattenSecondaryPrompt(block.prompt), ...(block.frame?{frame:block.frame}:{})}));
 }
 
 export function flattenSecondaryPrompt(prompt) {
@@ -101,8 +102,8 @@ const drawingFormatHeading = '仅用 <drawings> 返回配图。';
 
 function drawingExample({title=true,egg=true,eggDescription=true,eggDialogue='english',count={max:2},roleName,
     capture={start:'{{miao_image_start}}',end:'{{miao_image_end}}'}}={}){
-    const draw=(attributes,heading,tags)=>[
-        `  <draw ${attributes}>`,
+    const draw=(attributes,heading,tags,frame)=>[
+        `  <draw ${attributes} frame="${frame}">`,
         title && `    <title>${heading}</title>`,
         `    <tags>${escapeXMLText(capture.start+tags+capture.end)}</tags>`,
         egg&&eggDescription&&attributes==='egg="true"'&&'    <egg_description>今天的茶是胜利品。</egg_description>',
@@ -111,15 +112,15 @@ function drawingExample({title=true,egg=true,eggDescription=true,eggDialogue='en
     const ordinary = [
         draw('after="P01" quote="推开窗户"','✦·窗边晨光·(｡•ᴗ•｡)·✦',roleName
             ? `sfw, 1girl, windowsill, morning light, (girlA:1.2, $${roleName}$, school uniform, smile, standing, opening window)`
-            : 'sfw, windowsill, morning light, opening window'),
-        draw('after="P03" quote="拿起茶杯"','✧·杯中茶香·(≧▽≦)·✧','sfw, teacup, holding cup, soft lighting'),
+            : 'sfw, windowsill, morning light, opening window','portrait'),
+        draw('after="P03" quote="拿起茶杯"','✧·杯中茶香·(≧▽≦)·✧','sfw, teacup, holding cup, soft lighting','square'),
     ];
     const comic='4koma, comic strip, chibi, first panel reaching for a cup, last panel finding the cup empty';
     const eggTags=eggDialogue==='none'?comic:`${comic}, text, speech bubble, english text\nText: Where's my tea?`;
     return [
         '<drawings>',
         ...ordinary.slice(0,count.max),
-        egg&&draw('egg="true"','☆·茶杯大冒险·(๑˃ᴗ˂)☆',eggTags),
+        egg&&draw('egg="true"','☆·茶杯大冒险·(๑˃ᴗ˂)☆',eggTags,'landscape'),
         '</drawings>',
     ].filter(Boolean).join('\n');
 }
@@ -192,7 +193,8 @@ function sharedTemplate(text, options) {
 }
 
 function secondaryOutputRule(options, inline, capture, {specializationInPreset = false, roleText = '', roleSlot = false} = {}) {
-    const rule = [drawingOutputRule(options),
+    const rule = [drawingOutputRule(options), framingGuide,
+        inline?'每个 <draw> 用 frame 属性填写 portrait、landscape、square 之一。':'每张图的起始标签后先写 [[miao-size:portrait]]（将 portrait 换成本图画幅），然后换行写 tag。',
         '每张图使用一段逗号分隔的 NovelAI tag。公共场景词在前，每个角色的特征和动作各放进一组括号，最后接共享动作或氛围。保留有效权重。省略字段名、独立负面词、坐标和分号分栏。',
         '公共场景词依次写 sfw 或 nsfw、画面人数、质感、构图、地点、时间与光影。角色组分别写本段可见的状态、表情、视线和动作。多人互动可在对应的角色组内成对使用 source#、target#，相互动作使用 mutual#。',
         fandomRule];
@@ -307,7 +309,7 @@ export async function requestSecondaryTags(connection, key, body, {signal, fetch
             try{
                 const prompt=flattenSecondaryPrompt(drawing.prompt);
                 const title=drawing.title&&!drawing.title.includes(capture.start)?drawing.title:undefined;
-                prepared.push({...drawing,title,prompt,tag:capture.start+prompt+capture.end});
+                prepared.push({...drawing,title,prompt,tag:wrappedDrawing(capture,prompt,drawing.frame)});
             }catch{errors.push('有一张图的独立角色提示词格式有误。');}
         }
         if(!prepared.length)throw Error(errors[0]??'副API 未返回可用的 <draw> 绘图条目');

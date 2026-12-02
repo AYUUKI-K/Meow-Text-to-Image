@@ -1,6 +1,8 @@
 import {applyNovelAIPresets,resolvePresetId,splitImageText,textRenderingLanguage} from '../novelai/novelai-presets.js';
 import {parseStructuredScene} from '../novelai/character-prompts.js';
-export const defaults = {name:'默认',positive:'best quality, masterpiece',positiveSuffix:'',negative:'lowres, bad anatomy, text, watermark',qualityPreset:'standard',ucPreset:'heavy',model:'nai-diffusion-4-5-full',sampler:'k_euler_ancestral',scheduler:'karras',width:512,height:512,steps:20,scale:5,seed:-1,varietyBoost:false,vibeMode:'multiple',vibeEnabled:true};
+import {sizePresets, frameHeader, frameId} from './drawing-size.js';
+export {sizePresets};
+export const defaults = {name:'默认',positive:'best quality, masterpiece',positiveSuffix:'',negative:'lowres, bad anatomy, text, watermark',qualityPreset:'standard',ucPreset:'heavy',model:'nai-diffusion-4-5-full',sampler:'k_euler_ancestral',scheduler:'karras',autoSize:false,width:512,height:512,steps:20,scale:5,seed:-1,varietyBoost:false,vibeMode:'multiple',vibeEnabled:true};
 export function supportsVarietyBoost(model){return ['nai-diffusion-3','nai-diffusion-furry-3','nai-diffusion-4-full','nai-diffusion-4-curated-preview','nai-diffusion-4-5-full','nai-diffusion-4-5-curated'].includes(model);}
 export function varietyBoostSigma(request){
     if(request.variety_boost!==true||!supportsVarietyBoost(request.model))return null;
@@ -57,13 +59,17 @@ const decodedTitleEntities = Object.fromEntries(Object.entries(titleEntities).ma
 export function embedDrawingTitle(title) {
     return title ? `\n<miao-title>${title.replace(/[&<>]/g,char=>titleEntities[char])}</miao-title>\n` : '';
 }
+const drawingTitleHeader=/^\s*(?:<miao-title>([^\r\n]*?)<\/miao-title>|([\p{So}][^\r\n]*))\r?\n/u;
 function drawingContent(content) {
     // The model's decorative title can be a plain first line. The plugin's
     // saved title field also accepts titles that start with ordinary text.
-    const header=/^\s*(?:<miao-title>([^\r\n]*?)<\/miao-title>|([\p{So}][^\r\n]*))\r?\n/u.exec(content);
-    if(!header)return {prompt:content.trim()};
-    const title=cleanDrawingTitle((header[1]??header[2]).replace(/&(?:amp|lt|gt);/g,entity=>decodedTitleEntities[entity]));
-    return {prompt:content.slice(header[0].length).trim(),title,promptOffset:header[0].length};
+    const header=drawingTitleHeader.exec(content);
+    const afterTitle=content.slice(header?.[0].length ?? 0);
+    const marker=frameHeader.exec(afterTitle);
+    const frame=frameId(marker?.[1]);
+    const promptOffset=content.length-afterTitle.length+(marker?.[0].length ?? 0);
+    const title=header && cleanDrawingTitle((header[1]??header[2]).replace(/&(?:amp|lt|gt);/g,entity=>decodedTitleEntities[entity]));
+    return {prompt:content.slice(promptOffset).trim(), ...(title?{title}:{}), ...(frame?{frame}:{}), ...(promptOffset?{promptOffset}:{})};
 }
 export function parseBlocks(text, pattern = delimiterPattern('image###','###')) {
     const regex = new RegExp(pattern, 'gi');
@@ -91,9 +97,13 @@ export function renderedBlockRange(text,raw,startTag,endTag){
         }
         return null;
     };
-    const full=find(raw);if(full)return full;
-    if(/^#{1,6}$/.test(endTag)&&raw.startsWith(startTag)&&raw.endsWith(endTag)){
-        const body=find(raw.slice(0,-endTag.length));
+    // Try both rendered forms: Tavern may have hidden the header already.
+    const hasOpening=raw.slice(0,startTag.length).toLowerCase()===startTag.toLowerCase();
+    const captureStart=startTag.length+(hasOpening?(drawingTitleHeader.exec(raw.slice(startTag.length))?.[0].length??0):0);
+    const visibleRaw=hasOpening?raw.slice(0,captureStart)+raw.slice(captureStart).replace(frameHeader,''):raw;
+    const full=find(raw) ?? (visibleRaw!==raw && find(visibleRaw));if(full)return full;
+    if(/^#{1,6}$/.test(endTag)&&hasOpening&&raw.endsWith(endTag)){
+        const body=find(raw.slice(0,-endTag.length)) ?? (visibleRaw!==raw && find(visibleRaw.slice(0,-endTag.length)));
         if(body){
             // Markdown may leave one or two hashes from a longer closing line.
             const tail=text.slice(body.end).match(/^\s*(#{1,6})(?=\s|$)/);
@@ -164,15 +174,16 @@ export function parseBodyBlocks(text,pattern,format={}){
         .filter(b=>original.slice(b.start,b.start+b.raw.length)===b.raw)
         .map((b,bodyIndex)=>({...b,bodyIndex,index:indices.get(b.start)??b.index}));
 }
-export const sizePresets=[{name:'方图',width:1024,height:1024},{name:'竖图',width:832,height:1216},{name:'横图',width:1216,height:832}];
 export function delimiterPattern(start,end) {
     if(typeof start!=='string'||typeof end!=='string'||!start||!end)throw new Error('起始标签和结束标签都要填写喵');
     const escape=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
     // Never use the closing portion of a NEW opening tag to close an older one.
     return `${escape(start)}((?:(?!${escape(start)})[\\s\\S])*?)${escape(end)}`;
 }
-export function buildRequest(profile, prompt) {
+export function buildRequest(profile, prompt, frame) {
     const p = normalizeProfile(profile);
+    const canvas=p.autoSize===true && sizePresets.find(size=>size.id===frame);
+    if(canvas){p.width=canvas.width;p.height=canvas.height;}
     for (const key of ['width','height']) if (!Number.isInteger(+p[key]) || +p[key]<64 || +p[key]>2048 || +p[key]%64) throw new Error('宽高须为 64～2048 的 64 倍数');
     if (+p.width * +p.height > 2097152) throw new Error('画布总像素不能超过 2097152');
     if (!Number.isInteger(+p.steps) || +p.steps<1 || +p.steps>50) throw new Error('步数须为 1～50');
