@@ -1,7 +1,7 @@
 import {preserveWorldMacros} from './world-macros.js';
 import {randomId} from '../platform/browser-crypto.js';
 import {promptTemplates} from '../prompts/prompt-templates.js';
-export const BUNDLED_RESOURCES={"schema":1,"version":"2.3.0-1201","revision":2026120102,"worldName":"[喵喵]文生图 2.3.0","worldSHA256":"96e91099e3e50ca1571842e68332f2140f6b0dbafc57c44fba4c8c915d091886","regexSHA256":"0f56dcdd0e6ae7b1825fa55d8e0c16c84ccc94cb5f994e9e4d7b151b3c753305"};
+export const BUNDLED_RESOURCES={"schema":1,"version":"2.3.0-1201","revision":2026120201,"worldName":"[喵喵]文生图 2.3.0","worldSHA256":"04dca2c19899df07d82fc06de407346cf8c2954feb72c9a82c2bb8d7cdb01f9c","regexSHA256":"0f56dcdd0e6ae7b1825fa55d8e0c16c84ccc94cb5f994e9e4d7b151b3c753305"};
 export const RESOURCE_VERSION=BUNDLED_RESOURCES.version;
 export const WORLD_NAME=BUNDLED_RESOURCES.worldName;
 const drawingEntryTitles=new Set([...Object.values(promptTemplates).map(entry=>entry.comment),'使用说明']);
