@@ -1,5 +1,5 @@
 import {imageTimestamp} from '../core/core.js';
-import {localImagePath} from './image-thumbnails.js';
+import {localImagePath} from './image-archives.js';
 
 export function protectedImagePaths({profiles=[],favorites=[],base}){
     const urls=[...profiles.map(profile=>profile.preview?.url),...favorites.flatMap(item=>item.images||[])];

@@ -49,9 +49,38 @@ test('resource upgrade preserves persona/options; TT retention protects examples
   const original=await mobile.evaluate(()=>{
    const p=window.preview,now=Date.now(),name=(prefix,age,suffix)=>`${prefix}-${now-age*86400000}-${suffix}.png`,path=name=>'/user/images/miao-nai/'+name;
    const names={recent:name('miao',0,'aa'),two:name('miao',2,'ab'),four:name('miao',4,'ac'),eight:name('miao',8,'ad'),sample:name('sample',9,'ae'),favorite:name('favorite',9,'af'),profile:name('miao',10,'ba'),saved:name('miao',11,'bb')};
-   p.files=Object.values(names);p.settings.profiles[0].preview={url:path(names.profile)};p.settings.promptFavorites=[{id:'saved-fixture',name:'Saved',positive:'fixture',images:[path(names.saved)]}];return names;
+   p.files=Object.values(names);p.settings.profiles[0].preview={url:path(names.profile)};p.settings.promptFavorites=[{id:'saved-fixture',name:'Saved',positive:'fixture',images:[path(names.saved)]}];
+   p.settings.folders.push('delayed-gallery');
+   const fetchFixture=window.fetch;
+   window.fetch=async (url,options)=>{
+    if(url==='/api/images/list'&&JSON.parse(options.body).folder==='delayed-gallery'){
+     await new Promise(resolve=>p.releaseGallery=resolve);
+     delete p.releaseGallery;
+     return Response.json([name('miao',0,'cc')]);
+    }
+    return fetchFixture(url,options);
+   };
+   return names;
   });
   await mobile.locator('#miao-nai-menu').click();await mobile.locator('.miao-overview').getByRole('button',{name:'图库',exact:true}).click();await mobile.locator('.miao-history-tile').first().waitFor();await mobile.setViewportSize({width:375,height:780});
+  const directory=mobile.getByRole('combobox',{name:'管理目录',exact:true});
+  await mobile.getByRole('button',{name:'多选',exact:true}).click();
+  await mobile.locator('.miao-history-pick input').first().check();
+  assert.equal(await mobile.getByRole('button',{name:'删除选中图片',exact:true}).isEnabled(),true);
+  await directory.selectOption('delayed-gallery');
+  await mobile.waitForFunction(()=>typeof window.preview.releaseGallery==='function');
+  assert.equal(await mobile.locator('.miao-history-tile').count(),0);
+  assert.equal(await mobile.getByRole('button',{name:'删除选中图片',exact:true}).isEnabled(),false);
+  await directory.selectOption('miao-nai');
+  await mobile.locator('.miao-history-tile').first().waitFor();
+  await mobile.evaluate(async()=>{window.preview.releaseGallery();await new Promise(resolve=>requestAnimationFrame(resolve));});
+  assert.equal(await mobile.locator('.miao-history-tile').count(),8);
+  assert.ok((await mobile.locator('.miao-history-tile img').evaluateAll(images=>images.map(image=>image.alt))).includes(original.recent));
+  await mobile.getByRole('button',{name:'取消选择',exact:true}).click();
+  const refresh=mobile.getByRole('button',{name:'刷新列表',exact:true});
+  await refresh.click();
+  await mobile.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='刷新列表'&&!b.disabled));
+  assert.equal(await mobile.evaluate(()=>window.preview.imageWrites?.length??0),0,'refreshing must not write preview files');
   const clean=mobile.getByRole('button',{name:'清理 3 天外',exact:true});await clean.click();await mobile.locator('.miao-confirmation-layer').waitFor();assert.ok((await mobile.locator('.miao-confirmation-message').textContent()).includes('删除 2 张图片'));
   await mobile.locator('[data-action=cancel]').click();await mobile.locator('.miao-confirmation-layer').waitFor({state:'detached'});assert.equal(await mobile.evaluate(()=>window.preview.files.length),8);
   await clean.click();await mobile.locator('.miao-confirmation-layer').waitFor();

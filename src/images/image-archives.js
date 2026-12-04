@@ -1,5 +1,11 @@
 import {validateFolder,imageDay} from '../core/core.js';
 
+export function localImagePath(url,base=location.href){
+    const source=new URL(url,base),host=new URL(base),path=decodeURIComponent(source.pathname);
+    if(source.origin!==host.origin||!path.startsWith('/user/images/')||path.includes('\\')||path.split('/').some(part=>part==='.'||part==='..'))throw Error('请选择当前酒馆保存的图片');
+    return path;
+}
+
 export function archiveContext(context){
     const group=context.groupId!==undefined&&context.groupId!==null&&String(context.groupId)!=='';
     const character=context.characters?.[context.characterId],selectedGroup=context.groups?.find(item=>String(item.id)===String(context.groupId));

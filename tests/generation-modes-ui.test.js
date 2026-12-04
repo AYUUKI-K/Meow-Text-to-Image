@@ -12,12 +12,22 @@ test('manual, after-reply and stream generation avoid duplicate, historical and 
   const url=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('预览启动超时')),10000);server.stdout.on('data',data=>{const match=String(data).match(/http:\/\/[^\s]+/);if(match){clearTimeout(timer);resolve(match[0]);}});server.on('exit',()=>{clearTimeout(timer);reject(Error('预览启动失败'));});});
   browser=await chromium.launch({channel:process.env.MIAO_BROWSER_CHANNEL||'chrome',headless:true});
   const prepare=async mode=>{
-   const page=await browser.newPage();page.setDefaultTimeout(6000);await page.goto(url+'/?settings-smoke');await page.locator('#miao-nai-menu').waitFor();
+   const page=await browser.newPage();page.setDefaultTimeout(6000);await page.goto(url+'/?settings-smoke&track-image-writes');await page.locator('#miao-nai-menu').waitFor();
    await page.evaluate(async mode=>{const p=window.preview;Object.assign(p.settings,{mode,cloudQueue:false,enabled:true,eggProfileEnabled:false});for(const profile of p.settings.profiles){profile.vibeEnabled=false;profile.vibes=[];}p.chat.splice(0,p.chat.length,{name:'User fixture',is_user:true,mes:'fixture user'},{name:'History fixture',mes:'image###history###'});window.drawGenerationFixture=()=>{document.getElementById('chat').innerHTML=p.chat.map((message,index)=>`<div class="mes" mesid="${index}"><div class="mes_text">${message.mes}</div></div>`).join('');};window.drawGenerationFixture();await p.emit('CHAT_CHANGED');await p.emit('CHARACTER_MESSAGE_RENDERED',1);},mode);
    await page.locator('[mesid="1"] .miao-image-card').waitFor();assert.equal(await page.evaluate(()=>window.preview.calls.length),0,'loading history must not send requests');return page;
   };
   for(const mode of ['manual','auto','stream']){
    const page=await prepare(mode);
+   if(mode==='manual'){
+    const historyReads=await page.evaluate(async()=>{
+     const p=window.preview,message=p.chat[1],field=Object.getOwnPropertyDescriptor(message,'mes');
+     let reads=0;
+     Object.defineProperty(message,'mes',{configurable:true,get(){reads++;return field.value;}});
+     try{await p.emit('GENERATION_STARTED','normal',{});return reads;}
+     finally{Object.defineProperty(message,'mes',field);}
+    });
+    assert.equal(historyReads,0,'manual generation must not scan existing messages when the reply starts');
+   }
    await page.evaluate(async()=>{const p=window.preview;await p.emit('GENERATION_STARTED','normal',{});p.chat.push({name:'Reply fixture',mes:'<think>image###ignore reasoning###'});window.drawGenerationFixture();await p.emit('STREAM_TOKEN_RECEIVED');});
    await page.waitForTimeout(60);assert.equal(await page.evaluate(()=>window.preview.calls.length),0);
    await page.evaluate(async()=>{const p=window.preview;p.chat.at(-1).mes+='</think>image###one###image###partial';window.drawGenerationFixture();await p.emit('STREAM_TOKEN_RECEIVED');await p.emit('STREAM_TOKEN_RECEIVED');});
@@ -44,6 +54,9 @@ test('manual, after-reply and stream generation avoid duplicate, historical and 
    }
    await page.waitForFunction(()=>Object.keys(window.preview.chat.at(-1).miao_nai_image_swipes?.[0]||{}).length===2);
    assert.equal(await page.evaluate(()=>window.preview.calls.length),2,mode+' must generate each visible tag once');
+   assert.deepEqual(await page.evaluate(()=>window.preview.imageWriteAttempts),[
+    {folder:'miao-nai',extension:'png'},{folder:'miao-nai',extension:'png'},
+   ],'each image should only save its original');
    assert.ok(await page.evaluate(()=>window.preview.calls.every(call=>!call.prompt.includes('history')&&!call.prompt.includes('ignore reasoning'))));
    await page.close();
   }

@@ -35,6 +35,28 @@ test('plain chat captions keep images close, render decorated titles and wrap wi
      await p.emit('MESSAGE_UPDATED',0);
     },{rule,hideSize:rules.find(entry=>entry.scriptName.includes('隐藏画幅')),block:variant==='decorated'?block.replace('image###scene','image###\n[[miao-size:portrait]]\nscene'):block});
     const image=page.locator('.miao-image-card>img');await image.waitFor();await image.evaluate(img=>img.decode());
+    if(width===375&&variant==='decorated'){
+     const refresh=await image.evaluate(async original=>{
+      const create=document.createElement;
+      let newImages=0;
+      document.createElement=function(tag,...args){
+       if(tag==='img')newImages++;
+       return create.call(this,tag,...args);
+      };
+      const render=()=>window.preview.emit('GENERATION_ENDED');
+      try{
+       await render();
+       await render();
+       const reused=original.isConnected&&document.querySelector('.miao-image-card>img')===original;
+       const unchangedImages=newImages;
+       const clone=original.cloneNode(true);
+       original.replaceWith(clone);
+       await render();
+       return {reused,unchangedImages,repaired:!clone.isConnected,newImages};
+      }finally{document.createElement=create;}
+     });
+     assert.deepEqual(refresh,{reused:true,unchangedImages:0,repaired:true,newImages:1});
+    }
     const metrics=await page.evaluate(()=>{
      const caption=document.querySelector('.miao-image-caption'),image=document.querySelector('.miao-image-card>img'),root=document.querySelector('.mes_text');
      return {gap:image.getBoundingClientRect().top-caption.getBoundingClientRect().bottom,captionHeight:caption.getBoundingClientRect().height,overflow:root.scrollWidth-root.clientWidth,text:root.textContent,source:window.preview.chat[0].mes,whiteSpace:getComputedStyle(caption).whiteSpace,fontSize:parseFloat(getComputedStyle(caption).fontSize),rootFontSize:parseFloat(getComputedStyle(root).fontSize),captionText:caption.textContent,children:caption.children.length};

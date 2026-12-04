@@ -36,7 +36,10 @@ test('actual extension startup, navigation, resource updates, source rollback an
  assert.equal(await source.inputValue(),'external');assert.deepEqual(await source.locator('option').evaluateAll(nodes=>nodes.map(node=>node.value)),['external','secondary']);
  assert.deepEqual(await source.locator('option').allTextContents(),['主API（世界书）','副API']);
  assert.match(await page.locator('#miao-prompt-source-help').textContent(),/酒馆当前的聊天模型在回复里一起写绘图提示词/);
- assert.deepEqual(await page.locator('.miao-panel-body h3').allTextContents(),['提示词来源','出图规则','捕捉标签','世界书与正则','基础配置','世界书选开']);assert.equal(await page.locator('.miao-prompt-tree').count(),0);
+ assert.deepEqual(await page.locator('.miao-panel-body h3').allTextContents(),['提示词来源','捕捉标签','世界书与正则','基础配置','世界书选开']);
+ assert.equal(await page.getByRole('textbox',{name:'正文图张数',exact:true}).count(),0);
+ assert.equal(await page.getByText('兼容预设出图规则',{exact:true}).isVisible(),true);
+ assert.equal(await page.locator('.miao-prompt-tree').count(),0);
  const previousWorld='[喵喵]文生图 2.2.3',currentWorld=WORLD_NAME;
  await page.evaluate(async previousWorld=>{
   const p=window.preview;
@@ -103,6 +106,8 @@ test('actual extension startup, navigation, resource updates, source rollback an
  await errorPopup.locator('.popup-controls button').click();
  await source.selectOption('secondary');
  await page.getByRole('textbox',{name:'副API 地址',exact:true}).waitFor();
+ assert.equal(await page.getByRole('heading',{name:'副 API 出图规则',exact:true}).count(),1);
+ assert.equal(await page.getByRole('heading',{name:'世界书选开',exact:true}).count(),0);
  assert.match(await page.locator('#miao-prompt-source-help').textContent(),/酒馆写完正文后，另一个接口/);
  assert.equal(await page.evaluate(()=>window.preview.settings.tagSource),'secondary');
  assert.equal(await start.inputValue(),'custom###');
@@ -143,6 +148,7 @@ test('actual extension startup, navigation, resource updates, source rollback an
   assert.equal(await historical.getByRole('combobox',{name:'来源',exact:true}).inputValue(),'external');
   assert.equal(await historical.locator('.miao-prompt-tree').count(),0);
   assert.equal(await historical.evaluate(()=>window.preview.injections),undefined);
+  await historical.getByText('兼容预设出图规则',{exact:true}).click();
   const config=await historical.evaluate(()=>window.preview.settings.promptConfig);
   assert.equal(config.mode,'external');
   if(variant.startsWith('prompt-v1')){
@@ -163,6 +169,7 @@ test('actual extension startup, navigation, resource updates, source rollback an
   await historical.reload();
   await historical.locator('#miao-nai-menu').click();
   await historical.locator('.miao-overview:visible, .miao-tabs:visible').getByRole('button',{name:'资源',exact:true}).click();
+  await historical.getByText('兼容预设出图规则',{exact:true}).click();
   assert.equal(await count.inputValue(),'4~6');
   assert.equal(await historical.evaluate(()=>window.preview.injections),undefined);
   assert.equal(await historical.evaluate(()=>window.preview.calls.length),0);

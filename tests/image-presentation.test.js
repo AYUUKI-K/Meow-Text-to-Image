@@ -45,7 +45,9 @@ test('JPG export converts the original on demand while a failed export leaves it
     assert.equal(element.src,source.url);
 });
 
-test('older generated JPEG companions can still be removed with their originals', async () => {
+test('older JPEG previews and thumbnails can still be removed with their originals', async () => {
     const presentation=createImagePresentation({base:()=> 'https://tavern.test/'});
-    assert.match(await presentation.legacyJPEGPath(source.url),/^user\/images\/miao-nai-jpg\/jpg-[a-f0-9]{64}\.jpg$/);
+    const [jpeg,thumbnail]=await presentation.legacyCachePaths('/user/images/miao-nai/old.png');
+    assert.match(jpeg,/^user\/images\/miao-nai-jpg\/jpg-[a-f0-9]{64}\.jpg$/);
+    assert.match(thumbnail,/^user\/images\/miao-nai-thumbnails\/thumb-[a-f0-9]{64}\.jpg$/);
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createFavorites,validateFavorite,favoritesEnabled} from '../src/prompts/prompt-favorites.js';
-import {thumbnailURL,localImagePath} from '../src/images/image-thumbnails.js';
+import {localImagePath} from '../src/images/image-archives.js';
 
 const base='http://localhost:8000/';
 const draft={name:'雨天场景',positive:'girl in a rainy garden',images:['user/images/miao-nai/scene.png']};
@@ -30,10 +30,9 @@ test('保存失败回滚收藏；串行保存不会把另一条记录覆盖掉',
     await Promise.all([store.save(draft),store.save({...draft,name:'第二条'})]);assert.equal(store.list().length,2);
     const before=structuredClone(store.list());fail=true;await assert.rejects(store.remove(before[0].id),/offline/);assert.deepEqual(store.list(),before);
 });
-test('收藏图片的不同 URL 写法得到相同保护与缩略图路径',async()=>{
+test('收藏图片的不同 URL 写法得到相同保护路径',()=>{
     const relative='user/images/miao-nai/例图.png',absolute='http://localhost:8000/user/images/miao-nai/%E4%BE%8B%E5%9B%BE.png';
-    assert.equal(localImagePath(relative,base),localImagePath(absolute,base));assert.equal(await thumbnailURL(relative,base),await thumbnailURL(absolute,base));
-    assert.match(await thumbnailURL(relative,base),/^\/user\/images\/miao-nai-thumbnails\/thumb-[a-f0-9]{64}\.jpg$/);
+    assert.equal(localImagePath(relative,base),localImagePath(absolute,base));
 });
 test('空提示词、超量例图及外部或越界图片不能进入收藏',()=>{
     assert.throws(()=>validateFavorite({...draft,positive:'',negative:'不能当成场景词'},base),/提示词/);

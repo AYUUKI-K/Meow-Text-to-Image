@@ -1,5 +1,5 @@
 import {randomId} from '../platform/browser-crypto.js';
-import {localImagePath} from '../images/image-thumbnails.js';
+import {localImagePath} from '../images/image-archives.js';
 
 export const FAVORITE_FOLDER='miao-nai-favorites';
 export const FAVORITE_IMAGE_LIMIT=8;
