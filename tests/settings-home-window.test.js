@@ -56,7 +56,38 @@ test('settings home and dragging preserve drafts and leave the chat interactive 
    const remembered=await page.evaluate(()=>structuredClone(window.preview.settings.windowPosition));await page.locator('#miao-nai-menu').click();await shell.waitFor();
    assert.deepEqual(await page.evaluate(()=>window.preview.settings.windowPosition),remembered);assert.equal(await shell.getAttribute('data-collapsed'),null);
    await page.getByRole('button',{name:'关闭设置',exact:true}).click();await shell.waitFor({state:'detached'});
-   assert.equal(await page.locator('[inert]').count(),0);assert.equal(await page.evaluate(()=>window.preview.calls.length),0);assert.deepEqual(errors,[]);await page.close();
+   assert.equal(await page.locator('[inert]').count(),0);assert.equal(await page.evaluate(()=>window.preview.calls.length),0);
+   if(tt){
+    await page.evaluate(async()=>{
+     const prefix='/scripts/extensions/third-party/test/src/ui/';
+     const {showSettingsWindow}=await import(prefix+'settings-window.js');
+     const {showPagePopup}=await import(prefix+'page-popup.js');
+     window.fixtureHostBack=()=>false;
+     window.__TAURITAVERN_HANDLE_BACK__=window.fixtureHostBack;
+     void showSettingsWindow(document.createElement('div'),{onOpen:popup=>window.closeFixtureWindow=popup.completeAffirmative});
+     const content=document.createElement('div');
+     content.innerHTML='<select id="first-field"><option>选项</option></select><button inert>不可聚焦</button><button style="visibility:hidden">隐藏按钮</button><details><summary id="details-toggle">详情</summary><button>展开后才可聚焦</button></details>';
+     void showPagePopup(content);
+    });
+    const popup=page.locator('.miao-page-popup');
+    const close=popup.getByRole('button',{name:'关闭预览',exact:true});
+    const field=popup.locator('#first-field');
+    const summary=popup.locator('#details-toggle');
+    await close.focus();
+    await page.keyboard.press('Tab');assert.equal(await field.evaluate(element=>element===document.activeElement),true);
+    await page.keyboard.press('Tab');assert.equal(await summary.evaluate(element=>element===document.activeElement),true);
+    await page.keyboard.press('Shift+Tab');assert.equal(await field.evaluate(element=>element===document.activeElement),true);
+    await page.keyboard.press('Shift+Tab');assert.equal(await close.evaluate(element=>element===document.activeElement),true);
+    await page.evaluate(()=>window.closeFixtureWindow());
+    await shell.waitFor({state:'detached'});
+    assert.equal(await popup.isVisible(),true,'closing the lower window must leave the top overlay open');
+    assert.deepEqual(await page.evaluate(()=>{
+     const handled=window.__TAURITAVERN_HANDLE_BACK__();
+     return [handled,window.__TAURITAVERN_HANDLE_BACK__===window.fixtureHostBack];
+    }),[true,true],'closing out of order must restore the original host handler');
+    await popup.waitFor({state:'detached'});
+   }
+   assert.deepEqual(errors,[]);await page.close();
   }
  }finally{await browser?.close();server.kill();}
 });

@@ -1,3 +1,5 @@
+import {registerDialogBack} from './dialog-navigation.js';
+
 // A movable non-modal settings window keeps the chat interactive.
 export function showSettingsWindow(content,{onOpen,onClosing,getPosition=()=>null,savePosition=()=>{}}={}){
     const doc=content.ownerDocument,win=doc.defaultView,previous=doc.activeElement;
@@ -16,16 +18,18 @@ export function showSettingsWindow(content,{onOpen,onClosing,getPosition=()=>nul
     };
     const remember=()=>{const b=bounds(),rect=dialog.getBoundingClientRect();savePosition({x:b.right>b.left?(rect.left-b.left)/(b.right-b.left):0,y:b.bottom>b.top?(rect.top-b.top)/(b.bottom-b.top):0});};
     let resolve,reject;const result=new Promise((yes,no)=>{resolve=yes;reject=no;});
-    const previousBack=win.__TAURITAVERN_HANDLE_BACK__;
     const finish=error=>{
         if(done)return;done=true;observer.disconnect();resize.disconnect();
         viewport?.removeEventListener('resize',fit);viewport?.removeEventListener('scroll',fit);win.removeEventListener('resize',fit);doc.removeEventListener('keydown',escape,true);
-        if(win.__TAURITAVERN_HANDLE_BACK__===back)win.__TAURITAVERN_HANDLE_BACK__=previousBack;
+        unregisterBack();
         dialog.remove();if(previous?.isConnected&&!previous.closest('[inert]'))previous.focus({preventScroll:true});
         if(error)reject(error);else resolve(1);
     };
     const close=async()=>{if(done||closing)return;closing=true;try{if(await onClosing?.()===false)return;dialog.dispatchEvent(new win.Event('close'));finish();}catch(error){finish(error);}finally{closing=false;}};
-    const back=()=>{if(dialog.dataset.panelPage)return previousBack?.();void close();return true;};
+    const unregisterBack=registerDialogBack(win,()=>{
+        if(done||!dialog.isConnected||dialog.dataset.panelPage)return false;
+        void close();return true;
+    });
     const escape=event=>{if(event.key!=='Escape'||dialog.dataset.panelPage||event.target?.closest?.('dialog')!==dialog)return;if(dialog.querySelector('.miao-confirmation-layer'))return;event.preventDefault();event.stopImmediatePropagation();void close();};
     dialog.addEventListener('pointerdown',event=>{
         const handle=event.target.closest('.miao-window-handle');if(!handle||event.button>0||event.isPrimary===false)return;
@@ -43,7 +47,7 @@ export function showSettingsWindow(content,{onOpen,onClosing,getPosition=()=>nul
     dialog.addEventListener('cancel',event=>{event.preventDefault();if(!dialog.dataset.panelPage)void close();});dialog.addEventListener('close',()=>finish());
     const observer=new win.MutationObserver(()=>{if(!dialog.isConnected)finish();});observer.observe(doc.body,{childList:true,subtree:true});
     const resize=new win.ResizeObserver(fit);resize.observe(dialog);fit();
-    viewport?.addEventListener('resize',fit);viewport?.addEventListener('scroll',fit);win.addEventListener('resize',fit);doc.addEventListener('keydown',escape,true);win.__TAURITAVERN_HANDLE_BACK__=back;
+    viewport?.addEventListener('resize',fit);viewport?.addEventListener('scroll',fit);win.addEventListener('resize',fit);doc.addEventListener('keydown',escape,true);
     const api={dlg:dialog,completeAffirmative:close,focus:()=>dialog.focus({preventScroll:true})};
     try{onOpen?.(api);content.querySelector('.miao-window-handle')?.focus({preventScroll:true});}catch(error){finish(error);}
     return result;

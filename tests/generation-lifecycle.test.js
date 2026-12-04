@@ -31,6 +31,29 @@ test('an already cancelled preparation rejects once without starting work',async
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(prepared,false);
 });
+test('preparation rechecks the target before it starts reading settings',async()=>{
+ let current=true,started=false;
+ const pending=prepareGeneration(()=>{started=true;},{canContinue:()=>current});
+ current=false;
+ await assert.rejects(pending,/原消息已变化/);
+ assert.equal(started,false);
+});
+test('queue and target errors before send do not trigger upstream diagnostics',async()=>{
+ const diagnosticErrors=[];
+ const networkError=Error('upstream rejected the request');
+ const preflightError=Error('queue permit expired');
+ let sends=0;
+ const prepared={source:'nai-generation',send:async()=>{sends++;throw networkError;},onError:error=>diagnosticErrors.push(error)};
+ const failPreflight=()=>{throw preflightError;};
+ await assert.rejects(sendPrepared(prepared,{beforeSend:failPreflight}),error=>error===preflightError);
+ await assert.rejects(sendPrepared(prepared,{assertSend:failPreflight}),error=>error===preflightError);
+ await assert.rejects(sendPrepared(prepared,{canContinue:()=>false}),/原消息已变化/);
+ assert.equal(sends,0);
+ assert.deepEqual(diagnosticErrors,[]);
+ await assert.rejects(sendPrepared(prepared),error=>error===networkError);
+ assert.equal(sends,1);
+ assert.deepEqual(diagnosticErrors,[networkError]);
+});
 test('a pause after asynchronous validation is rechecked at the synchronous fetch boundary',async()=>{
  let now=0,sent=0;const q=new LeaseQueue({now:()=>now});
  await assert.rejects(runWithQueue({twoPhase:false,url:'https://fixture.invalid',keyHash,now:()=>now,generationTimeoutMs:30000,requestJSON:dispatch(q),generate:controls=>sendPrepared({source:'nai-generation',send:()=>{sent++;}}, {...controls,beforeSend:async()=>{const budget=await controls.beforeSend();now=30001;return budget;}})}),/未发送/);

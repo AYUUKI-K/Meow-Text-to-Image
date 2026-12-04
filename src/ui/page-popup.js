@@ -1,4 +1,5 @@
 import {bindButtonPress} from './button-press.js';
+import {registerDialogBack,keepDialogTabFocus} from './dialog-navigation.js';
 const activeViewers=new WeakMap();
 
 // TT content viewers use a page layer, avoiding the host's native modal lifecycle.
@@ -32,15 +33,17 @@ export function showPagePopup(content,{parent,onOpen,fillParent=false,closeLabel
     fit();viewport?.addEventListener('resize',fit);viewport?.addEventListener('scroll',fit);win.addEventListener('resize',fit);
     return new Promise((resolve,reject)=>{
         let done=false;
-        // Hardware back closes this viewer first; leave the host bridge intact afterward.
-        const previousBack=win.__TAURITAVERN_HANDLE_BACK__;
-        const back=()=>{if(!done&&layer.isConnected){if(card.querySelector('.miao-confirmation-layer'))card.dispatchEvent(new win.Event('cancel',{cancelable:true}));else finish();return true;}return previousBack?.();};
+        const unregisterBack=registerDialogBack(win,()=>{
+            if(done||!layer.isConnected)return false;
+            if(card.querySelector('.miao-confirmation-layer'))card.dispatchEvent(new win.Event('cancel',{cancelable:true}));else finish();
+            return true;
+        });
         const finish=error=>{
             if(done)return;done=true;observer.disconnect();doc.removeEventListener('keydown',key,true);parent?.removeEventListener('close',parentClosed);
             card.dispatchEvent(new win.Event('close'));
             activeViewers.delete(scope);
             viewport?.removeEventListener('resize',fit);viewport?.removeEventListener('scroll',fit);win.removeEventListener('resize',fit);
-            if(win.__TAURITAVERN_HANDLE_BACK__===back)win.__TAURITAVERN_HANDLE_BACK__=previousBack;
+            unregisterBack();
             layer.remove();for(const [element,value] of visibility)element.style.visibility=value;for(const [element,value] of inert)element.inert=value;if(!nested)doc.body.style.overflow=overflow;
             if(previous?.isConnected&&!previous.closest('[inert]'))previous.focus({preventScroll:true});
             if(error)reject(error);else resolve(1);
@@ -51,15 +54,10 @@ export function showPagePopup(content,{parent,onOpen,fillParent=false,closeLabel
             if(activeViewers.has(card))return;
             if(card.querySelector('.miao-confirmation-layer'))return;
             if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();finish();}
-            else if(event.key==='Tab'){
-                const items=[...card.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),[tabindex="0"]')].filter(element=>!element.closest('[hidden]')&&element.getClientRects().length);
-                const first=items[0],last=items.at(-1);
-                if(!items.length||event.shiftKey&&(doc.activeElement===first||doc.activeElement===card)||!event.shiftKey&&doc.activeElement===last){event.preventDefault();(event.shiftKey?last:first)?.focus();}
-            }
+            else keepDialogTabFocus(event,card,{modal:true});
         };
         const observer=new win.MutationObserver(()=>{if(!layer.isConnected)finish();});observer.observe(doc.body,{childList:true,subtree:true});
         activeViewers.set(scope,()=>finish());
-        win.__TAURITAVERN_HANDLE_BACK__=back;
         doc.addEventListener('keydown',key,true);parent?.addEventListener('close',parentClosed);bindButtonPress(close,()=>finish());
         try{onOpen?.({dlg:card,completeAffirmative:()=>finish()});(settings?content.querySelector('.miao-drawer-close'):content.querySelector('[data-initial-focus]')||close)?.focus({preventScroll:true});}catch(error){finish(error);}
     });

@@ -1,4 +1,5 @@
 import {bindButtonPress} from './button-press.js';
+import {registerDialogBack,keepDialogTabFocus} from './dialog-navigation.js';
 const pages=new WeakMap();
 
 // Replace the contents of the existing host dialog; keep no hidden modal layer.
@@ -21,13 +22,17 @@ export function showPanelPage(content,{parent,kind='image',closeLabel='返回',o
     close.textContent=kind==='image'?'×':closeLabel;close.setAttribute('aria-label',kind==='image'?'关闭预览':closeLabel);
     controls.append(close);body.append(content);mount.append(body,controls);
     return new Promise((resolve,reject)=>{
-        let done=false;const state={finish};stack.push(state);const previousBack=win.__TAURITAVERN_HANDLE_BACK__;
+        let done=false;const state={finish};stack.push(state);
         const top=()=>stack.at(-1)===state;
-        const back=()=>{if(!top())return previousBack?.();if(parent.querySelector('.miao-confirmation-layer'))parent.dispatchEvent(new win.Event('cancel',{cancelable:true}));else finish();return true;};
+        const unregisterBack=registerDialogBack(win,()=>{
+            if(!top()||!parent.isConnected)return false;
+            if(parent.querySelector('.miao-confirmation-layer'))parent.dispatchEvent(new win.Event('cancel',{cancelable:true}));else finish();
+            return true;
+        });
         function finish(error){
             if(done)return;while(!top())stack.at(-1).finish();done=true;
             observer.disconnect();doc.removeEventListener('keydown',key,true);parent.removeEventListener('cancel',cancel,true);parent.removeEventListener('close',closed);
-            if(win.__TAURITAVERN_HANDLE_BACK__===back)win.__TAURITAVERN_HANDLE_BACK__=previousBack;
+            unregisterBack();
             body.remove();controls.remove();mount.append(fragment);parent.className=old.classes;
             for(const [attr,value] of Object.entries({'data-panel-page':old.page,'data-controls-visible':old.controls,'aria-label':old.label}))if(value===null)parent.removeAttribute(attr);else parent.setAttribute(attr,value);
             for(const [key,value,priority] of old.sizes)if(value)parent.style.setProperty(key,value,priority);else parent.style.removeProperty(key);
@@ -40,14 +45,10 @@ export function showPanelPage(content,{parent,kind='image',closeLabel='返回',o
         const key=event=>{
             if(!top()||parent.querySelector('.miao-confirmation-layer')||event.target?.closest?.('dialog')&&event.target.closest('dialog')!==parent)return;
             if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();finish();}
-            else if(event.key==='Tab'){
-                const items=[...mount.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),[tabindex="0"]')].filter(el=>el.getClientRects().length&&!el.closest('[hidden]'));
-                const first=items[0],last=items.at(-1);
-                if(!items.length||event.shiftKey&&doc.activeElement===first||!event.shiftKey&&doc.activeElement===last){event.preventDefault();(event.shiftKey?last:first)?.focus();}
-            }
+            else keepDialogTabFocus(event,mount,{modal:parent.getAttribute('aria-modal')==='true'});
         };
         const observer=new win.MutationObserver(()=>{if(!parent.isConnected)finish();});observer.observe(doc.body,{childList:true,subtree:true});
-        doc.addEventListener('keydown',key,true);parent.addEventListener('cancel',cancel,true);parent.addEventListener('close',closed);win.__TAURITAVERN_HANDLE_BACK__=back;
+        doc.addEventListener('keydown',key,true);parent.addEventListener('cancel',cancel,true);parent.addEventListener('close',closed);
         bindButtonPress(close,()=>finish());
         try{onOpen?.({dlg:parent,completeAffirmative:()=>finish()});(content.querySelector('[data-initial-focus]')||close).focus({preventScroll:true});}catch(error){finish(error);}
     });

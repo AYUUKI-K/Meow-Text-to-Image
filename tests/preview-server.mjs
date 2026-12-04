@@ -25,6 +25,7 @@ publicFiles.add('src/chat/image-task-target.js');
 publicFiles.add('src/generation/image-submission.js');
 publicFiles.add('src/resources/tavern-resources.js');
 publicFiles.add('src/ui/interface-icons.js');
+publicFiles.add('src/ui/dialog-navigation.js');
 publicFiles.add('src/ui/resources-view.js');
 publicFiles.add('src/ui/gallery-view.js');
 publicFiles.add('src/chat/visible-message.js');

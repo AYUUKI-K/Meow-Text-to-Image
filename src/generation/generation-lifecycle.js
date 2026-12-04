@@ -17,14 +17,13 @@ export async function prepareGeneration(run,{timeoutMs=20000,canContinue=()=>tru
         if(!canContinue())throw Error('原消息已变化，已退出待生成队列');
     };
     check();
-    if(signal?.aborted)throw preparationError();
     let cancel;
     const cancelled=new Promise((_,reject)=>{cancel=()=>{controller.abort();reject(preparationError());};});
     signal?.addEventListener('abort',cancel,{once:true});
     try{
         timer=setTimeout(cancel,timeoutMs);
         const work=Promise.resolve().then(()=>{
-            if(controller.signal.aborted)throw preparationError();
+            check();
             return run(controller.signal);
         });
         const result=await Promise.race([work,cancelled]);check();return result;
@@ -34,14 +33,21 @@ export async function prepareGeneration(run,{timeoutMs=20000,canContinue=()=>tru
 // send() must invoke fetch synchronously before its first await. All key reads,
 // serialization and host headers belong to prepare, not to this boundary.
 export async function sendPrepared(prepared,{beforeSend,assertSend,onResponse,canContinue=()=>true,timeoutMs=DEFAULT_GENERATION_TIMEOUT_MS}={}){
+    const remaining=await beforeSend?.();
+    let sent=false;
     try{
-        const remaining=await beforeSend?.();
         const result=await withGenerationTimeout(signal=>{
             if(!canContinue())throw Error('原消息已变化，已退出待生成队列');
             assertSend?.();
+            sent=true;
             return prepared.send(signal);
         },{timeoutMs:remaining??timeoutMs,source:prepared.source});
         await onResponse?.();
         return prepared.postprocess?await prepared.postprocess(result):result;
-    }catch(error){try{prepared.onError?.(error);}catch{}throw error;}
+    }catch(error){
+        if(sent){
+            try{prepared.onError?.(error);}catch{/* Keep the original request error. */}
+        }
+        throw error;
+    }
 }
