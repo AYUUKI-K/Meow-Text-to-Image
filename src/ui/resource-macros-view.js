@@ -6,7 +6,7 @@ export function createResourceMacrosView({read,save,onError}){
     root.append(node('h3','基础配置'),status,fields,actions);
     let snapshot=null,controls=[],busy=false,saving=null;
     const button=(label,run)=>{const control=node('button',label,'miao-button');control.type='button';bindButtonPress(control,async()=>{if(busy)return;busy=true;lock();try{await run();}catch(error){onError(error);}finally{busy=false;lock();}});actions.append(control);return control;};
-    const commit=()=>{
+    const commit=async()=>{
         if(saving)return saving;
         if(!snapshot)return;
         const values=Object.fromEntries(controls.map(({macro,input})=>[macro.id,input.value]));

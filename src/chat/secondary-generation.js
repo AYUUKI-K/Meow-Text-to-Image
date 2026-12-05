@@ -256,7 +256,8 @@ export function createSecondaryGeneration({
                 });
                 return {tags,anchors,count};
             };
-            const returned=await Promise.race([request(),cancelled]);
+            const work=request();work.catch(()=>{});
+            const returned=await Promise.race([work,cancelled]);
             if(!current()||controller.signal.aborted)return;
             if(!returned){feedback.text='这楼没有要配图的段落喵。';return;}
             if(blocks(message).length){feedback.text=existingNote;return;}
@@ -278,15 +279,17 @@ export function createSecondaryGeneration({
                 return;
             }
             expectedText=plan.text;
+            let saved=false;
             try{
                 await saveSecondaryUpdate(message,swipe,plan,{
                     readImage:slot=>imageState(message,`${swipe}:${slot}`),saveChat:()=>ctx().saveChat(),
                 });
+                saved=true;
             }catch(error){expectedText=text;throw error;}
             if(!current())return;
             if(secondaryRequestPreview?.message===message)secondaryRequestPreview.text=plan.text;
             feedback.text=`绘图词写好啦，共 ${plan.inserted.length+plan.sidecar.length} 组喵。`;
-            if(plan.inserted.length)await refreshSecondaryMessage(message);
+            if(plan.inserted.length){try{await refreshSecondaryMessage(message);}catch{}}
             if(!current())return;
             if(inline){
                 if(plan.inserted.length)notices.success(manual?'提示词已写入，点「生成插图」即可生图':`已写入 ${plan.inserted.length} 个绘图提示词`,'喵喵文生图');
@@ -352,14 +355,14 @@ export function createSecondaryGeneration({
             const processor=host.streamingProcessor;
             const matchingProcessor=processor?.messageId===host.chat.length-1?processor:null;
             const text=message?.mes?.trim();
-            const awaitingBody=session.ended && message && message.role!=='tool' && (!text||text==='...');
-            if(awaitingBody || matchingProcessor?.isFinished===false || session.streaming&&!session.finalReply&&!(session.ended&&matchingProcessor?.isFinished===true)){
-                if(session.ended || session.finalReply){
+            const awaitingBody=session.ended&&(!message||(message.role!=='tool'&&(!text||text==='...')));
+            if(awaitingBody||matchingProcessor?.isFinished===false||session.streaming&&!session.finalReply&&!(session.ended&&matchingProcessor?.isFinished===true)){
+                if(session.ended||session.finalReply){
                     session.waitSince??=Date.now();
                     if(Date.now()-session.waitSince<(session.ended?15000:150000))scheduleSecondaryFinish(session,150);
                     else{
                         secondarySession=null;
-                        if(message && !manualSecondaryGeneration(settings)){
+                        if(message&&!manualSecondaryGeneration(settings)){
                             const detail=awaitingBody?'回复已结束，但楼层正文仍为空，副 API 尚未开始出词':'未收到完整回复的结束确认，副 API 尚未开始出词';
                             showSecondaryFeedback(message,'还没等到完整正文喵。');notices.error(detail,'副API');
                         }

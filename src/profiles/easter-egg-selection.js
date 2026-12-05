@@ -54,7 +54,8 @@ export function createEggMarkerCache({read,key}){
         read(){
             const current=key();
             if(!cached||cached.key!==current||cached.revision!==revision){
-                cached={key:current,revision,promise:Promise.resolve().then(read).then(marker=>String(marker??'').trim()).catch(()=>'')};
+                const active=revision;
+                cached={key:current,revision:active,promise:Promise.resolve().then(read).then(marker=>String(marker??'').trim()).catch(()=>{if(cached?.revision===active&&cached?.key===current)cached=undefined;return '';})};
             }
             return cached.promise;
         },

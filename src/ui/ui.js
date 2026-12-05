@@ -1,33 +1,46 @@
-import {createResourcesView} from './resources-view.js';
+import {ensureProfileIds} from '../profiles/profile-previews.js';
 import {reconcileProfileSelection} from '../profiles/profile-selection.js';
-import {validateQueueURL} from '../queue/cloud-queue.js';
-import {bindButtonPress} from './button-press.js';
-import {readPromptFiles} from '../prompts/prompt-files.js';
-import {ensureProfileIds,moveProfile,planProfileRemoval} from '../profiles/profile-previews.js';
-import {mountGalleryView} from './gallery-view.js';
-import {sizePresets,defaults,supportsVarietyBoost} from '../core/core.js';
-import {vibeModelKeys} from '../vibe/vibe.js';
-import {createFavoritesView} from './favorites-view.js';
 import {favoritesEnabled} from '../prompts/prompt-favorites.js';
-import {novelAIPresets,resolvePresetId} from '../novelai/novelai-presets.js';
+import {imageGenerationMode,manualSecondaryGeneration,secondaryEnabled} from '../prompts/secondary-tags.js';
+import {validateQueueURL} from '../queue/cloud-queue.js';
+import {mountConfigView} from './config-view.js';
+import {createGripSVG,createPanelHelpers} from './dom.js';
+import {createFavoritesView} from './favorites-view.js';
 import {fontAwesomeElement} from './fontawesome-icons.js';
+import {mountGalleryView} from './gallery-view.js';
 import {interfaceIcon} from './interface-icons.js';
-import {onlineEncodingAvailable,resolveCustomEndpoints} from '../novelai/nai-connection.js';
-import {secondaryEnabled,manualSecondaryGeneration,imageGenerationMode} from '../prompts/secondary-tags.js';
+import {createResourcesView} from './resources-view.js';
+import {mountVibesView} from './vibes-view.js';
 
 const models=[['nai-diffusion-5-full','V5 Full'],['nai-diffusion-5-curated','V5 Curated'],['nai-diffusion-4-5-full','V4.5 Full'],['nai-diffusion-4-5-curated','V4.5 Curated'],['nai-diffusion-4-full','V4 Full'],['nai-diffusion-4-curated-preview','V4 Curated'],['nai-diffusion-3','V3 Anime'],['nai-diffusion-furry-3','V3 Furry']];
-const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const panelMemory=new WeakMap();
-export function createSettingsPanel({settings,save,persistSettings,confirmDeleteProfiles,confirmCustomVibeOrigin,exportPromptFile,restorePromptPreview,refreshProfilePreview,getPreviewState,initialTab,initialFavorite,favorites,saveFavorite,removeFavorite,generateFavorite,sceneFromImage,collectImage,getResourceStatus,checkResources,theme,onTheme,onChange,onError,saveKey,saveCustomConnection,testImage,installDefaults,installWorld,installRegex,listDrawingWorlds,saveCustomDrawingWorld,readWorldOptions,saveWorldOptions,readWorldMacroSettings,saveWorldMacroSettings,saveSecondarySettings,secondaryKeyAvailable,listSecondaryModels,saveDrawingRules,saveSecondaryPresets,exportSecondaryPreset,lastSecondaryRequest,readRoleBindings,saveRoleBindings,listImages,deleteImages,cleanOldImages,changeFolder,saveCapture,queueStatus,openImage,downloadImages,bindImage,chooseFloatingIcon,checkUpdate,installUpdate,refreshPage,listVibes,importVibeFiles,exportVibeFiles,encodeVibe,deleteVibe,renameVibe,directKeyStatus,clearDirectKey,setRememberDirectKey,closeSettings}) {
+
+export function createSettingsPanel({
+    settings,save,persistSettings,confirmDeleteProfiles,confirmCustomVibeOrigin,exportPromptFile,
+    restorePromptPreview,refreshProfilePreview,getPreviewState,initialTab,initialFavorite,favorites,
+    saveFavorite,removeFavorite,generateFavorite,sceneFromImage,collectImage,getResourceStatus,
+    checkResources,theme,onChange,onError,saveKey,saveCustomConnection,testImage,installDefaults,
+    installWorld,installRegex,listDrawingWorlds,saveCustomDrawingWorld,readWorldOptions,saveWorldOptions,
+    readWorldMacroSettings,saveWorldMacroSettings,saveSecondarySettings,secondaryKeyAvailable,
+    listSecondaryModels,saveDrawingRules,saveSecondaryPresets,exportSecondaryPreset,lastSecondaryRequest,
+    readRoleBindings,saveRoleBindings,listImages,deleteImages,cleanOldImages,changeFolder,saveCapture,
+    queueStatus,openImage,downloadImages,bindImage,chooseFloatingIcon,checkUpdate,installUpdate,
+    refreshPage,listVibes,importVibeFiles,exportVibeFiles,encodeVibe,deleteVibe,renameVibe,
+    directKeyStatus,clearDirectKey,setRememberDirectKey,closeSettings,
+}){
     const memory=panelMemory.get(settings)||{galleryTop:0};panelMemory.set(settings,memory);
+    const {node,safe,section,action,field,showPreparedFile}=createPanelHelpers(onError);
     const root=node('section',undefined,'miao-settings');root.id='miao-nai-settings';
     const versionLabel=node('span','版本读取中…','miao-version');
-    let activeTab=initialTab||'overview',fieldId=0,promptTab='positive',selectedVibeId=null,samplePromptDraft=memory.samplePromptDraft,sortingProfiles=false;
-    const safe=fn=>async()=>{try{await fn();}catch(e){onError(e);}};
     const updateBox=node('div',undefined,'miao-update-status');updateBox.setAttribute('aria-live','polite');
-    let paintPreviews=()=>{},resourcePage,renderEpoch=0,batchExport=false;const exportSelection=new Set();
-    let batchVibes=false,vibeTransferBusy=false;const vibeSelection=new Set();
-    let updateData=null,updateBusy=false,updateError='',updated=false;
+    const state={
+        promptTab:'positive',selectedVibeId:null,samplePromptDraft:memory.samplePromptDraft,
+        sortingProfiles:false,batchExport:false,exportSelection:new Set(),
+        batchVibes:false,vibeTransferBusy:false,vibeSelection:new Set(),
+        paintPreviews:()=>{},
+    };
+    let activeTab=initialTab||'overview',resourcePage,renderEpoch=0,updateData=null,updateBusy=false,updateError='',updated=false;
+
     function paintUpdate(){
         updateBox.replaceChildren();
         if(updateBusy){updateBox.append(node('span','检查中…'));return;}
@@ -36,12 +49,22 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
         else updateBox.append(node('span',updateData?.isUpToDate===false?'发现新版本':updateData?'已是最新':''));
         action(updateBox,'检查并更新',async()=>{
             updateBusy=true;updateError='';paintUpdate();
-            try{updateData=await checkUpdate(true);if(updateData.needsReload||updateData.isUpToDate===false){if(!updateData.needsReload)await installUpdate();updated=true;paintUpdate();await refreshPage();}}
-            catch(error){updateError=error.message;updated=false;}
+            try{
+                updateData=await checkUpdate(true);
+                if(updateData.needsReload||updateData.isUpToDate===false){
+                    if(!updateData.needsReload)await installUpdate();
+                    updated=true;paintUpdate();await refreshPage();
+                }
+            }catch(error){updateError=error.message;updated=false;}
             finally{updateBusy=false;paintUpdate();}
         });
     }
-    async function checkLatest(force=false){updateBusy=true;paintUpdate();try{updateData=await checkUpdate(force);}catch(error){updateError=error.message;}finally{updateBusy=false;paintUpdate();}}
+    async function checkLatest(force=false){
+        updateBusy=true;paintUpdate();
+        try{updateData=await checkUpdate(force);}
+        catch(error){updateError=error.message;}
+        finally{updateBusy=false;paintUpdate();}
+    }
     async function readVersion(){
         try{
             const response=await fetch(new URL('../../manifest.json',import.meta.url),{cache:'no-store'});
@@ -50,65 +73,7 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
             versionLabel.textContent=typeof version==='string'&&version.trim()?`v${version.trim()}`:'版本未知';
         }catch{versionLabel.textContent='版本未知';}
     }
-    function action(parent,label,fn,primary=false) {
-        const b=node('button',label,`miao-button${primary?' miao-primary':''}`);b.type='button';
-        const invoke=safe(async()=>{if(b.disabled)return;b.disabled=true;try{await fn();}finally{b.disabled=false;}});if(/^(删除|清理)/.test(label))bindButtonPress(b,invoke);else b.onclick=invoke;parent.append(b);return b;
-    }
-    function field(parent,label,value,change,{type='text',options,wide=false}={}) {
-        const wrap=node('label',undefined,`miao-field${wide?' miao-wide':''}`);wrap.append(node('span',label));
-        const control=node(options?'select':type==='textarea'?'textarea':'input');if(!options&&type!=='textarea')control.type=type;
-        if(options)for(const [value,text] of options){const o=node('option',text);o.value=value;control.append(o);}
-        control.id='miao-field-'+(++fieldId);wrap.htmlFor=control.id;
-        control.value=value??'';
-        if(type==='number'){control.step='any';control.inputMode='decimal';}
-        const event=options?'change':'input';
-        control.addEventListener(event,()=>{try{change(type==='number'?Number(control.value):control.value);}catch(e){onError(e);}});
-        wrap.append(control);parent.append(wrap);return control;
-    }
-    function section(parent,title) {const box=node('section',undefined,'miao-section');box.append(node('h3',title));parent.append(box);return box;}
-    function showPreparedFile(parent,result){
-        parent.replaceChildren();parent.hidden=!result?.name;if(parent.hidden)return;
-        const filename=field(parent,'文件名',result.name,()=>{});filename.readOnly=true;filename.onclick=()=>filename.select();
-        const actions=node('div',undefined,'miao-actions');parent.append(actions);
-        if(result.share)action(actions,'分享文件',result.share,true);
-        action(actions,'保存文件',result.save);action(actions,'复制文件名',result.copy);parent.scrollIntoView({block:'nearest'});
-    }
-    async function profileVibes(parent,p){
-        parent.append(node('p','读取中…','miao-muted'));
-        try{
-            const items=await listVibes();parent.replaceChildren();
-            if(!items.length){parent.append(node('p','暂无 Vibe','miao-muted'));return;}
-            for(const item of items){
-                const row=node('div',undefined,'miao-vibe-choice'),label=node('label',undefined,'miao-switch-row'),check=node('input');check.type='checkbox';
-                const variants=item.variants.filter(v=>v.model===vibeModelKeys[p.model]);
-                let binding=(p.vibes||[]).find(v=>v.id===item.id);check.checked=!!binding;check.disabled=(!variants.length&&!binding)||(!binding&&p.vibeMode!=='random'&&(p.vibes||[]).length>=4);
-                check.onchange=()=>{p.vibes??=[];if(check.checked&&p.vibeMode!=='random'&&p.vibes.length>=4){check.checked=false;onError(Error('最多同时启用 4 个 Vibe'));return;}if(check.checked)p.vibes.push({id:item.id,key:variants[0].key,strength:0.6});else p.vibes=p.vibes.filter(v=>v.id!==item.id);save();profileVibes(parent,p);};
-                label.append(node('span',item.name),check);row.append(label);
-                if(binding){
-                    const grid=node('div',undefined,'miao-grid');row.append(grid);
-                    const options=variants.map(v=>[v.key,`信息提取 ${v.information}`]);if(!variants.some(v=>v.key===binding.key))options.unshift([binding.key,'编码不匹配，请重新选择']);
-                    field(grid,'编码',binding.key,v=>{binding.key=v;save();},{options});
-                    const strength=field(grid,'参考强度',binding.strength,v=>{binding.strength=v;save();},{type:'number'});strength.min='0';strength.max='1';strength.step='0.05';
-                }
-                if(!variants.length)row.append(node('p','缺少当前模型编码','miao-muted'));
-                parent.append(row);
-            }
-        }catch(error){parent.replaceChildren(node('p',error.message,'miao-muted'));}
-    }
-    async function deleteProfiles(ids){
-        const initial=planProfileRemoval(settings,ids);
-        if(!await confirmDeleteProfiles(initial.removed))return;
-        const plan=planProfileRemoval(settings,ids),previous=settings.profiles,active=settings.active,policy={profileSelectionMode:settings.profileSelectionMode,randomProfileIds:[...settings.randomProfileIds],eggProfileEnabled:settings.eggProfileEnabled,eggProfileId:settings.eggProfileId},body=root.querySelector('.miao-panel-body'),wasInert=body.inert;
-        const locked=[...root.querySelectorAll('.miao-save-button,.miao-drawer-back,.miao-tabs>button')].map(button=>[button,button.disabled]);
-        body.inert=true;for(const [button] of locked)button.disabled=true;root.setAttribute('aria-busy','true');
-        settings.profiles=plan.profiles;settings.active=plan.active;const warnings=reconcileProfileSelection(settings);
-        try{
-            await persistSettings();
-            for(const id of ids)exportSelection.delete(id);
-            render();for(const warning of warnings)onError(Error(warning));
-        }catch(error){settings.profiles=previous;settings.active=active;Object.assign(settings,policy);save();throw error;}
-        finally{body.inert=wasInert;for(const [button,disabled] of locked)button.disabled=disabled;root.removeAttribute('aria-busy');}
-    }
+
     const resourcesView=createResourcesView({
         root,settings,render,onError,node,section,field,action,safe,showPreparedFile,
         getResourceStatus,checkResources,installDefaults,installWorld,installRegex,listDrawingWorlds,saveCustomDrawingWorld,
@@ -116,320 +81,215 @@ export function createSettingsPanel({settings,save,persistSettings,confirmDelete
         saveSecondarySettings,secondaryKeyAvailable,listSecondaryModels,saveDrawingRules,
         saveSecondaryPresets,exportSecondaryPreset,lastSecondaryRequest,readRoleBindings,saveRoleBindings,saveCapture,
     });
-    function render() {
+
+    function mountOverview(body,p,titles){
+        const overview=node('nav',undefined,'miao-overview');overview.setAttribute('aria-label','功能列表');body.append(overview);
+        for(const id of ['generation','config','vibes','resources','images','favorites']){
+            if(id==='favorites'&&!favoritesEnabled(settings))continue;
+            const label=titles[id];
+            const row=node('button',undefined,'miao-overview-row');row.type='button';row.setAttribute('aria-label',label);
+            const symbol=node('span',undefined,'miao-overview-icon');symbol.append(interfaceIcon(id));
+            const copy=node('span',undefined,'miao-overview-copy');copy.append(node('strong',label));
+            if(id==='config')copy.append(node('small',p.name));
+            if(id==='vibes')copy.append(node('small',String(settings.vibeLibrary?.length||0)));
+            const arrow=node('span','›','miao-overview-arrow');arrow.setAttribute('aria-hidden','true');
+            row.append(symbol,copy,arrow);
+            row.onclick=()=>{activeTab=id;render();root.closest('.popup-content')?.scrollTo({top:0});};
+            overview.append(row);
+        }
+    }
+
+    function mountGenerationView(body,epoch){
+        const layout=node('div',undefined,'miao-generation-layout'),preferences=node('div',undefined,'miao-generation-column'),account=node('div',undefined,'miao-generation-column');
+        layout.append(preferences,account);body.append(layout);
+        const interaction=section(preferences,'操作');
+        const manualSecondary=manualSecondaryGeneration(settings);
+        if(!manualSecondary)field(interaction,'悬浮入口',settings.floatingEntry?'floating':'menu',v=>{
+            settings.floatingEntry=v==='floating';floatingRerollRow.hidden=settings.mode==='manual'||!settings.floatingEntry;
+            floatingOptions.hidden=!settings.floatingEntry;save();onChange();
+        },{options:[['menu','关闭'],['floating','开启']]});
+        const floatingRerollRow=node('label',undefined,'miao-switch-row'),floatingRerollCheck=node('input');
+        floatingRerollRow.hidden=settings.mode==='manual'||!settings.floatingEntry;
+        floatingRerollCheck.type='checkbox';floatingRerollCheck.checked=!!settings.floatingReroll;
+        floatingRerollCheck.onchange=()=>{settings.floatingReroll=floatingRerollCheck.checked;save();onChange();};
+        floatingRerollRow.append(node('span','双击悬浮球生成最新一层所有图片'),floatingRerollCheck);interaction.append(floatingRerollRow);
+        const floatingOptions=node('div',undefined,'miao-floating-options');floatingOptions.hidden=!manualSecondary&&!settings.floatingEntry;interaction.append(floatingOptions);
+        const iconType=field(floatingOptions,'悬浮图标',settings.floatingIconType,v=>{settings.floatingIconType=v;paintIcon();save();onChange();},{options:[['default','默认图标'],['fontawesome','Font Awesome']]});
+        const iconChoice=node('div',undefined,'miao-floating-icon-choice'),iconPreview=node('span',undefined,'miao-floating-icon-preview');
+        floatingOptions.append(iconChoice);iconChoice.append(iconPreview);
+        const paintIcon=()=>{iconType.value=settings.floatingIconType;iconChoice.hidden=settings.floatingIconType!=='fontawesome';iconPreview.replaceChildren(fontAwesomeElement(settings.floatingIcon),node('span',settings.floatingIcon.name.slice(3)));};
+        action(iconChoice,'选择图标',async()=>{
+            const selected=await chooseFloatingIcon(settings.floatingIcon);if(selected===undefined)return;
+            if(selected===null)settings.floatingIconType='default';else{settings.floatingIcon=selected;settings.floatingIconType='fontawesome';}
+            paintIcon();save();onChange();
+        });
+        paintIcon();
+        const favoriteToggle=node('label',undefined,'miao-switch-row'),favoriteCheck=node('input');
+        favoriteCheck.type='checkbox';favoriteCheck.checked=favoritesEnabled(settings);
+        favoriteCheck.onchange=()=>{settings.promptFavoritesEnabled=favoriteCheck.checked;save();onChange('favorites');render();};
+        favoriteToggle.append(node('span','启用收藏提示词'),favoriteCheck);interaction.append(favoriteToggle);
+        const quiet=node('label',undefined,'miao-switch-row'),quietCheck=node('input');
+        quietCheck.type='checkbox';quietCheck.checked=!!settings.hideNonErrorNotifications;
+        quietCheck.onchange=()=>{settings.hideNonErrorNotifications=quietCheck.checked;save();};
+        quiet.append(node('span','隐藏非报错通知'),quietCheck);interaction.append(quiet);
+        field(interaction,'用原提示词重新生图',String(settings.rerollClicks===3?3:2),v=>{settings.rerollClicks=Number(v);save();onChange();},{options:[['2','双击图片'],['3','三击图片']]});
+
+        const main=section(preferences,'生成方式');
+        const secondary=secondaryEnabled(settings),mode=imageGenerationMode(settings);
+        const modes=[['manual','手动生图'],['auto','回复后自动生图']];
+        if(!secondary)modes.push(['stream','流式生图']);
+        field(main,'生成模式',mode,v=>{settings.mode=v;settings.enabled=true;save();onChange(true);render();},{options:modes});
+        const manualGuide=secondary?'滑到想配图的 AI 回复，三击悬浮球写提示词，再点「生成插图」。已有提示词可直接生图。':'回复里出现绘图提示词后，点楼层里的「生成插图」。';
+        const autoGuide=secondary?'正文写完后，副API 会先写提示词，插件再生图。':'回复写完后，插件会用这条回复里的绘图提示词生图。';
+        main.append(node('p',mode==='manual'?manualGuide:mode==='stream'?'回复还在输出时，写完整的绘图标签即可开始生图。':autoGuide,'miao-muted'));
+        const retry=node('label',undefined,'miao-switch-row'),retryCheck=node('input');
+        retryCheck.type='checkbox';retryCheck.checked=!!settings.autoRetryEnabled;retryCheck.onchange=()=>{settings.autoRetryEnabled=retryCheck.checked;save();};
+        retry.append(node('span','遇到限流自动重试'),retryCheck);main.append(retry);
+        main.append(node('p','仅 HTTP 429 限流允许重试，最多 3 次；其他错误不自动重试。','miao-muted'));
+
+        const queue=section(account,'共享 Key 排队');
+        const queueToggle=node('label',undefined,'miao-switch-row'),queueCheck=node('input');
+        queueCheck.type='checkbox';queueCheck.checked=settings.cloudQueue;queueCheck.onchange=()=>{settings.cloudQueue=queueCheck.checked;save();};
+        queueToggle.append(node('span','启用云端排队'),queueCheck);queue.append(queueToggle);
+        queue.append(node('p','仅协调使用同一队列服务地址的 Meow 请求。官网、其他插件或不同队列的请求不受保护，仍可能发生占线。','miao-muted'));
+        field(queue,'队列服务地址',settings.queueUrl,v=>{settings.queueUrl=v.trim();save();}).placeholder='https://miao-image-queue.savlu329.workers.dev';
+        const queueDocs=node('a','自行部署 Meow 队列服务');queueDocs.href='https://github.com/AYUUKI-K/Meow-Text-to-Image/blob/main/docs/QUEUE.md#cloudflare-workers-部署';queueDocs.target='_blank';queueDocs.rel='noopener noreferrer';queue.append(queueDocs);
+        const status=node('p','尚未测试队列连接','miao-muted');queue.append(status);
+        action(queue,'测试连接',async()=>{try{validateQueueURL(settings.queueUrl);await queueStatus();status.textContent='队列连接正常';}catch(error){status.textContent='队列连接失败';throw error;}});
+
+        const connection=section(account,'NovelAI 生图');
+        const custom=settings.naiConnection==='custom';
+        field(connection,'连接方式',custom?'custom':'official',value=>{settings.naiConnection=value;settings.connectionRevision=(settings.connectionRevision||0)+1;save();render();},{options:[['official','官方 NovelAI'],['custom','自定义 NovelAI 兼容接口']]});
+        let generationURL,generationURLMode,encodeURL,encodeURLMode;
+        if(custom){
+            connection.append(node('p','适用于 NovelAI 原生兼容接口。可填写基础地址或完整生图端点。模型、Vibe、额度及调用频率以站点说明为准。使用公益站时，建议关闭自动生图和自动重试，少量提交任务，并按站方要求控制节奏。','miao-muted'));
+            generationURL=field(connection,'自定义 API 地址',settings.customGenerationURL,()=>{});generationURL.placeholder='https://example.com/v1 或完整端点';
+            generationURLMode=field(connection,'生图 URL 处理',settings.customGenerationURLMode||'auto',()=>{},{options:[['auto','自动补全 NovelAI 路径（推荐）'],['exact','原样使用所填地址（高级）']]});
+        }
+        const key=field(connection,'API Key','',()=>{},{type:'password'});key.autocomplete='new-password';key.placeholder=custom?'输入完整 Bearer Token（不含 Bearer 前缀）':'输入你的 NovelAI Key';
+        if(custom){
+            encodeURLMode=field(connection,'Vibe 在线编码地址',settings.customEncodeURLMode||'derived',()=>{},{options:[['derived','跟随生图地址自动推导（推荐）'],['manual','自定义 URL 或追加路径'],['disabled','禁用在线编码']]});
+            encodeURL=field(connection,'Vibe 自定义 URL 或追加路径',settings.customEncodeURL,()=>{});encodeURL.placeholder='完整 URL、/站点根路径或相对追加路径';
+            const updateEndpointPreview=()=>{encodeURL.closest('.miao-field').hidden=encodeURLMode.value!=='manual';};
+            generationURL.addEventListener('input',updateEndpointPreview);generationURLMode.addEventListener('change',updateEndpointPreview);
+            encodeURLMode.addEventListener('change',updateEndpointPreview);encodeURL.addEventListener('input',updateEndpointPreview);
+            updateEndpointPreview();
+        }
+        const rememberSetting=custom?'rememberCustomKey':'rememberDirectKey';
+        const remember=node('label',undefined,'miao-switch-row'),rememberCheck=node('input');
+        rememberCheck.type='checkbox';rememberCheck.checked=!!settings[rememberSetting];
+        rememberCheck.onchange=safe(async()=>{try{await setRememberDirectKey(rememberCheck.checked);}finally{rememberCheck.checked=!!settings[rememberSetting];await updateKeyState();}});
+        remember.append(node('span','记住 Key'),rememberCheck);connection.append(remember);
+        const keyState=node('p','检查中…','miao-muted');keyState.setAttribute('role','status');account.append(keyState);
+        const mask='••••••••••••';let directReady=false,keyRevision=0;
+        key.addEventListener('focus',()=>{if(key.value===mask)key.value='';});
+        key.addEventListener('blur',()=>{if(!key.value&&directReady)key.value=mask;});
+        const updateKeyState=async()=>{
+            const revision=++keyRevision,statusResult=await directKeyStatus();
+            if(epoch!==renderEpoch||revision!==keyRevision)return;
+            directReady=statusResult.ready;
+            keyState.textContent=directReady?'Key 已就绪':statusResult.serverSaved?'需重新填写直连 Key':'未设置 Key';
+            if(document.activeElement!==key&&(!key.value||key.value===mask))key.value=directReady?mask:'';
+        };
+        safe(updateKeyState)();root.onKeyChanged=safe(updateKeyState);
+        const saveConnection=async(notify=true)=>{
+            try{
+                const input=key.value===mask?'':key.value.trim();
+                if(custom)await saveCustomConnection({input,generationURL:generationURL.value,encodeURL:encodeURL.value,generationURLMode:generationURLMode.value,encodeURLMode:encodeURLMode.value,confirmCrossOrigin:confirmCustomVibeOrigin},{notify});
+                else await saveKey(input,{notify});
+                key.value='';
+            }finally{await updateKeyState();}
+        };
+        const actions=node('div',undefined,'miao-actions');connection.append(actions);
+        action(actions,custom?'保存自定义连接':'保存密钥',saveConnection,true);
+        action(actions,'测试生图',async()=>{await commitPageGlobal();return testImage();});
+        connection.append(node('p','测试可能消耗额度。','miao-muted'));
+        action(connection,'清除 Key',async()=>{await clearDirectKey();await updateKeyState();});
+        return async()=>{if(custom||key.value.trim()&&key.value!==mask)await saveConnection(false);};
+    }
+
+    let commitPageGlobal=async()=>{};
+
+    function render(){
         const profileFocus=root.contains(document.activeElement)?document.activeElement.dataset.profileFocus:undefined;
         const previousGallery=root.querySelector('.miao-sample-gallery');if(previousGallery)memory.galleryTop=previousGallery.scrollTop;
-        const galleryTop=memory.galleryTop;
-        const epoch=++renderEpoch,keep=root.dataset.section===activeTab,scroller=root.closest('.popup-content'),outerTop=scroller?.scrollTop,positions=new Map([...root.querySelectorAll('[data-scroll-key]')].map(item=>[item.dataset.scrollKey,{top:item.scrollTop,left:item.scrollLeft}]));
-        paintPreviews=()=>{};resourcePage=null;ensureProfileIds(settings.profiles);reconcileProfileSelection(settings);root.replaceChildren();root.dataset.theme=theme();
-        root.dataset.section=activeTab;
-        root.dataset.favoritesEnabled=String(favoritesEnabled(settings));
+        const galleryTop=memory.galleryTop,epoch=++renderEpoch,keep=root.dataset.section===activeTab;
+        const scroller=root.closest('.popup-content'),outerTop=scroller?.scrollTop;
+        const positions=new Map([...root.querySelectorAll('[data-scroll-key]')].map(item=>[item.dataset.scrollKey,{top:item.scrollTop,left:item.scrollLeft}]));
+        state.paintPreviews=()=>{};resourcePage=null;ensureProfileIds(settings.profiles);reconcileProfileSelection(settings);
+        root.replaceChildren();root.dataset.theme=theme();root.dataset.section=activeTab;root.dataset.favoritesEnabled=String(favoritesEnabled(settings));
         let commitPage=async()=>{},afterSave=()=>{};
-        const header=node('header',undefined,'miao-header');
-        const back=node('button','主页','miao-drawer-back miao-home-button');back.type='button';back.hidden=activeTab==='overview';back.setAttribute('aria-label','返回主页');back.title='主页';back.onclick=()=>{activeTab='overview';render();root.closest('.popup-content')?.scrollTo({top:0});};header.append(back);
-        const titles={overview:'喵喵文生图',generation:'生成',config:'配置',vibes:'Vibe',resources:'资源',images:'图库',favorites:'收藏'};
-        const handle=node('button',undefined,'miao-window-handle');handle.type='button';handle.setAttribute('aria-label','拖动窗口，方向键移动，Home 键复位');handle.title='移动窗口';handle.innerHTML='<svg class="miao-window-grip" width="18" height="20" viewBox="0 0 18 20" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1.5"/><circle cx="12" cy="4" r="1.5"/><circle cx="6" cy="10" r="1.5"/><circle cx="12" cy="10" r="1.5"/><circle cx="6" cy="16" r="1.5"/><circle cx="12" cy="16" r="1.5"/></svg>';header.append(handle);
-        const title=node('span',titles[activeTab]||'喵喵文生图','miao-window-title');header.append(title);
-        header.dataset.compact=String(activeTab!=='overview');
+
+        const header=node('header',undefined,'miao-header'),titles={overview:'喵喵文生图',generation:'生成',config:'配置',vibes:'Vibe',resources:'资源',images:'图库',favorites:'收藏'};
+        const back=node('button','主页','miao-drawer-back miao-home-button');back.type='button';back.hidden=activeTab==='overview';back.setAttribute('aria-label','返回主页');back.title='主页';
+        back.onclick=()=>{activeTab='overview';render();root.closest('.popup-content')?.scrollTo({top:0});};
+        const handle=node('button',undefined,'miao-window-handle');handle.type='button';handle.setAttribute('aria-label','拖动窗口，方向键移动，Home 键复位');handle.title='移动窗口';handle.append(createGripSVG());
+        const title=node('span',titles[activeTab]||'喵喵文生图','miao-window-title');
+        header.append(back,handle,title);header.dataset.compact=String(activeTab!=='overview');
         if(activeTab!=='overview'){
-            const saveButton=action(header,'保存',async()=>{saveButton.textContent='保存中…';try{await commitPage();await persistSettings();afterSave();const current=root.querySelector('.miao-save-button');if(current)current.textContent='已保存';}catch(error){const current=root.querySelector('.miao-save-button');if(current)current.textContent='保存';throw error;}});saveButton.classList.add('miao-save-button');
+            const saveButton=action(header,'保存',async()=>{
+                saveButton.textContent='保存中…';
+                try{await commitPage();await persistSettings();afterSave();const current=root.querySelector('.miao-save-button');if(current)current.textContent='已保存';}
+                catch(error){const current=root.querySelector('.miao-save-button');if(current)current.textContent='保存';throw error;}
+            });
+            saveButton.classList.add('miao-save-button');
         }
-        const close=node('button','×','miao-drawer-close');close.type='button';close.setAttribute('aria-label','关闭设置');close.onclick=safe(closeSettings);header.append(close);root.append(header);
+        const close=node('button','×','miao-drawer-close');close.type='button';close.setAttribute('aria-label','关闭设置');close.onclick=safe(closeSettings);
+        header.append(close);root.append(header);
+
         const tabs=node('nav',undefined,'miao-tabs');tabs.setAttribute('aria-label','设置分区');
-        for(const [id,label] of [['generation','生成'],['config','配置'],['vibes','Vibe'],['resources','资源'],['images','图库'],['favorites','收藏']].filter(([id])=>id!=='favorites'||favoritesEnabled(settings))) {
-            const b=node('button',label);b.type='button';b.dataset.active=String(activeTab===id);b.setAttribute('aria-pressed',String(activeTab===id));b.onclick=()=>{activeTab=id;render();root.closest('.popup-content')?.scrollTo({top:0});};tabs.append(b);
-        }root.append(tabs);
-        const body=node('div',undefined,'miao-panel-body');body.dataset.scrollKey='panel-'+activeTab;root.append(body);
-        const p=settings.profiles[settings.active];
-        if(activeTab==='overview'){
-            const overview=node('nav',undefined,'miao-overview');overview.setAttribute('aria-label','功能列表');body.append(overview);
-            for(const id of ['generation','config','vibes','resources','images','favorites']){
-                if(id==='favorites'&&!favoritesEnabled(settings))continue;
-                const label=titles[id];
-                const row=node('button',undefined,'miao-overview-row');row.type='button';row.setAttribute('aria-label',label);
-                const symbol=node('span',undefined,'miao-overview-icon');symbol.append(interfaceIcon(id));
-                const copy=node('span',undefined,'miao-overview-copy');copy.append(node('strong',label));if(id==='config')copy.append(node('small',p.name));if(id==='vibes')copy.append(node('small',String(settings.vibeLibrary?.length||0)));const arrow=node('span','›','miao-overview-arrow');arrow.setAttribute('aria-hidden','true');row.append(symbol,copy,arrow);
-                row.onclick=()=>{activeTab=id;render();root.closest('.popup-content')?.scrollTo({top:0});};overview.append(row);
-            }
-        } else if(activeTab==='generation') {
-            const layout=node('div',undefined,'miao-generation-layout'),preferences=node('div',undefined,'miao-generation-column'),account=node('div',undefined,'miao-generation-column');layout.append(preferences,account);body.append(layout);
-            const interaction=section(preferences,'操作');
-            const manualSecondary=manualSecondaryGeneration(settings);
-            if(!manualSecondary)field(interaction,'悬浮入口',settings.floatingEntry?'floating':'menu',v=>{
-                settings.floatingEntry=v==='floating';floatingRerollRow.hidden=settings.mode==='manual'||!settings.floatingEntry;
-                floatingOptions.hidden=!settings.floatingEntry;save();onChange();
-            },{options:[['menu','关闭'],['floating','开启']]});
-            const floatingRerollRow=node('label',undefined,'miao-switch-row'),floatingRerollCheck=node('input');floatingRerollRow.hidden=settings.mode==='manual'||!settings.floatingEntry;floatingRerollCheck.type='checkbox';floatingRerollCheck.checked=!!settings.floatingReroll;floatingRerollCheck.onchange=()=>{settings.floatingReroll=floatingRerollCheck.checked;save();onChange();};floatingRerollRow.append(node('span','双击悬浮球生成最新一层所有图片'),floatingRerollCheck);interaction.append(floatingRerollRow);
-            const floatingOptions=node('div',undefined,'miao-floating-options');floatingOptions.hidden=!manualSecondary&&!settings.floatingEntry;interaction.append(floatingOptions);
-            const iconType=field(floatingOptions,'悬浮图标',settings.floatingIconType,v=>{settings.floatingIconType=v;paintIcon();save();onChange();},{options:[['default','默认图标'],['fontawesome','Font Awesome']]});
-            const iconChoice=node('div',undefined,'miao-floating-icon-choice'),iconPreview=node('span',undefined,'miao-floating-icon-preview');floatingOptions.append(iconChoice);iconChoice.append(iconPreview);
-            const paintIcon=()=>{iconType.value=settings.floatingIconType;iconChoice.hidden=settings.floatingIconType!=='fontawesome';iconPreview.replaceChildren(fontAwesomeElement(settings.floatingIcon),node('span',settings.floatingIcon.name.slice(3)));};
-            action(iconChoice,'选择图标',async()=>{const selected=await chooseFloatingIcon(settings.floatingIcon);if(selected===undefined)return;if(selected===null)settings.floatingIconType='default';else{settings.floatingIcon=selected;settings.floatingIconType='fontawesome';}paintIcon();save();onChange();});paintIcon();
-            const favoriteToggle=node('label',undefined,'miao-switch-row'),favoriteCheck=node('input');favoriteCheck.type='checkbox';favoriteCheck.checked=favoritesEnabled(settings);favoriteCheck.onchange=()=>{settings.promptFavoritesEnabled=favoriteCheck.checked;save();onChange('favorites');render();};favoriteToggle.append(node('span','启用收藏提示词'),favoriteCheck);interaction.append(favoriteToggle);
-            const quiet=node('label',undefined,'miao-switch-row'),quietCheck=node('input');quietCheck.type='checkbox';quietCheck.checked=!!settings.hideNonErrorNotifications;quietCheck.onchange=()=>{settings.hideNonErrorNotifications=quietCheck.checked;save();};quiet.append(node('span','隐藏非报错通知'),quietCheck);interaction.append(quiet);
-            field(interaction,'用原提示词重新生图',String(settings.rerollClicks===3?3:2),v=>{settings.rerollClicks=Number(v);save();onChange();},{options:[['2','双击图片'],['3','三击图片']]});
-            const main=section(preferences,'生成方式');
-            const secondary=secondaryEnabled(settings),mode=imageGenerationMode(settings);
-            const modes=[['manual','手动生图'],['auto','回复后自动生图']];
-            if(!secondary)modes.push(['stream','流式生图']);
-            field(main,'生成模式',mode,v=>{settings.mode=v;settings.enabled=true;save();onChange(true);render();},{options:modes});
-            const manualGuide=secondary?'滑到想配图的 AI 回复，三击悬浮球写提示词，再点「生成插图」。已有提示词可直接生图。':'回复里出现绘图提示词后，点楼层里的「生成插图」。';
-            const autoGuide=secondary?'正文写完后，副API 会先写提示词，插件再生图。':'回复写完后，插件会用这条回复里的绘图提示词生图。';
-            main.append(node('p',mode==='manual'?manualGuide:mode==='stream'?'回复还在输出时，写完整的绘图标签即可开始生图。':autoGuide,'miao-muted'));
-            const retry=node('label',undefined,'miao-switch-row'),retryCheck=node('input');retryCheck.type='checkbox';retryCheck.checked=!!settings.autoRetryEnabled;retryCheck.onchange=()=>{settings.autoRetryEnabled=retryCheck.checked;save();};retry.append(node('span','遇到限流自动重试'),retryCheck);main.append(retry);
-            main.append(node('p','仅 HTTP 429 限流允许重试，最多 3 次；其他错误不自动重试。','miao-muted'));
-            const connection=section(account,'NovelAI 生图');
-
-            const custom=settings.naiConnection==='custom',epoch=renderEpoch;
-            field(connection,'连接方式',custom?'custom':'official',value=>{settings.naiConnection=value;settings.connectionRevision=(settings.connectionRevision||0)+1;save();render();},{options:[['official','官方 NovelAI'],['custom','自定义 NovelAI 兼容接口']]});
-            let generationURL,generationURLMode,encodeURL,encodeURLMode,updateEndpointPreview;
-            if(custom){
-                connection.append(node('p','适用于 NovelAI 原生兼容接口。可填写基础地址或完整生图端点。模型、Vibe、额度及调用频率以站点说明为准。使用公益站时，建议关闭自动生图和自动重试，少量提交任务，并按站方要求控制节奏。','miao-muted'));
-                generationURL=field(connection,'自定义 API 地址',settings.customGenerationURL,()=>{});
-                generationURL.placeholder='https://example.com/v1 或完整端点';
-                generationURLMode=field(connection,'生图 URL 处理',settings.customGenerationURLMode||'auto',()=>{},{options:[['auto','自动补全 NovelAI 路径（推荐）'],['exact','原样使用所填地址（高级）']]});
-            }
-            const key=field(connection,'API Key','',()=>{},{type:'password'});key.autocomplete='new-password';key.placeholder=custom?'输入完整 Bearer Token（不含 Bearer 前缀）':'输入你的 NovelAI Key';
-            if(custom){
-                encodeURLMode=field(connection,'Vibe 在线编码地址',settings.customEncodeURLMode||'derived',()=>{},{options:[['derived','跟随生图地址自动推导（推荐）'],['manual','自定义 URL 或追加路径'],['disabled','禁用在线编码']]});
-                encodeURL=field(connection,'Vibe 自定义 URL 或追加路径',settings.customEncodeURL,()=>{});encodeURL.placeholder='完整 URL、/站点根路径或相对追加路径';
-                updateEndpointPreview=()=>{
-                    encodeURL.closest('.miao-field').hidden=encodeURLMode.value!=='manual';
-                };
-                generationURL.addEventListener('input',updateEndpointPreview);
-                generationURLMode.addEventListener('change',updateEndpointPreview);
-                encodeURLMode.addEventListener('change',updateEndpointPreview);
-                encodeURL.addEventListener('input',updateEndpointPreview);
-                updateEndpointPreview();
-            }
-            const rememberSetting=custom?'rememberCustomKey':'rememberDirectKey';
-            const remember=node('label',undefined,'miao-switch-row'),rememberCheck=node('input');rememberCheck.type='checkbox';rememberCheck.checked=!!settings[rememberSetting];rememberCheck.onchange=safe(async()=>{try{await setRememberDirectKey(rememberCheck.checked);}finally{rememberCheck.checked=!!settings[rememberSetting];await updateKeyState();}});remember.append(node('span','记住 Key'),rememberCheck);connection.append(remember);
-
-            const keyState=node('p','检查中…','miao-muted');keyState.setAttribute('role','status');account.append(keyState);
-            const mask='••••••••••••';let directReady=false,keyRevision=0;
-            key.addEventListener('focus',()=>{if(key.value===mask)key.value='';});
-            key.addEventListener('blur',()=>{if(!key.value&&directReady)key.value=mask;});
-            const updateKeyState=async()=>{const revision=++keyRevision,status=await directKeyStatus();if(epoch!==renderEpoch||revision!==keyRevision)return;directReady=status.ready;keyState.textContent=directReady?'Key 已就绪':status.serverSaved?'需重新填写直连 Key':'未设置 Key';if(document.activeElement!==key&&(!key.value||key.value===mask))key.value=directReady?mask:'';};safe(updateKeyState)();root.onKeyChanged=safe(updateKeyState);
-            const saveConnection=async(notify=true)=>{try{const input=key.value===mask?'':key.value.trim();if(custom)await saveCustomConnection({input,generationURL:generationURL.value,encodeURL:encodeURL.value,generationURLMode:generationURLMode.value,encodeURLMode:encodeURLMode.value,confirmCrossOrigin:confirmCustomVibeOrigin},{notify});else await saveKey(input,{notify});key.value='';}finally{await updateKeyState();}};
-            const actions=node('div',undefined,'miao-actions');connection.append(actions);action(actions,custom?'保存自定义连接':'保存密钥',saveConnection,true);action(actions,'测试生图',async()=>{await commitPage();return testImage();});
-            connection.append(node('p','测试可能消耗额度。','miao-muted'));
-            action(connection,'清除 Key',async()=>{await clearDirectKey();await updateKeyState();});
-            commitPage=async()=>{if(custom||key.value.trim()&&key.value!==mask)await saveConnection(false);};
-            const queue=section(account,'共享 Key 排队');
-            account.insertBefore(queue,connection);
-            const queueToggle=node('label',undefined,'miao-switch-row'),queueCheck=node('input');queueCheck.type='checkbox';queueCheck.checked=settings.cloudQueue;queueCheck.onchange=()=>{settings.cloudQueue=queueCheck.checked;save();};queueToggle.append(node('span','启用云端排队'),queueCheck);queue.append(queueToggle);
-            queue.append(node('p','仅协调使用同一队列服务地址的 Meow 请求。官网、其他插件或不同队列的请求不受保护，仍可能发生占线。','miao-muted'));
-            field(queue,'队列服务地址',settings.queueUrl,v=>{settings.queueUrl=v.trim();save();}).placeholder='https://miao-image-queue.savlu329.workers.dev';
-            const queueDocs=node('a','自行部署 Meow 队列服务');queueDocs.href='https://github.com/AYUUKI-K/Meow-Text-to-Image/blob/main/docs/QUEUE.md#cloudflare-workers-部署';queueDocs.target='_blank';queueDocs.rel='noopener noreferrer';queue.append(queueDocs);
-            const status=node('p','尚未测试队列连接','miao-muted');queue.append(status);
-            action(queue,'测试连接',async()=>{try{validateQueueURL(settings.queueUrl);await queueStatus();status.textContent='队列连接正常';}catch(error){status.textContent='队列连接失败';throw error;}});
-        } else if(activeTab==='config') {
-            const profiles=section(body,'编辑配置');profiles.classList.add('miao-profile-section');
-            const strategy=section(body,'配置选择');strategy.classList.add('miao-profile-selection');body.insertBefore(strategy,profiles);
-            const selectionMode=field(strategy,'选择方式',settings.profileSelectionMode,value=>{settings.profileSelectionMode=value;save();render();},{options:[['single','单个配置'],['random','随机配置']]});selectionMode.dataset.profileFocus='selection-mode';
-            const multiple=settings.profileSelectionMode==='random';
-            if(multiple){
-                strategy.append(node('p','每张图片从已选配置中随机使用一个。','miao-muted'));
-                if(settings.randomProfileIds.length<2){const warning=node('p','请至少选择 2 个配置；选择完成前，普通图片暂不能生成。','miao-profile-warning');warning.setAttribute('role','status');strategy.append(warning);}
-            }
-            const eggToggle=node('label',undefined,'miao-switch-row'),eggCheck=node('input');eggCheck.type='checkbox';eggCheck.dataset.profileFocus='egg-toggle';eggCheck.checked=settings.eggProfileEnabled;
-            eggCheck.onchange=()=>{settings.eggProfileEnabled=eggCheck.checked;if(eggCheck.checked&&!settings.eggProfileId)settings.eggProfileId=p.id;save();render();};eggToggle.append(node('span','为最后一张图（彩蛋）单独指定配置'),eggCheck);strategy.append(eggToggle);
-            if(settings.eggProfileEnabled)field(strategy,'彩蛋使用配置',settings.eggProfileId,value=>{settings.eggProfileId=value;save();},{options:settings.profiles.map(profile=>[profile.id,profile.name])}).dataset.profileFocus='egg-profile';
-            const editing=node('p','当前编辑：'+p.name,'miao-profile-editing');profiles.append(editing);
-            const actions=node('div',undefined,'miao-actions miao-profile-actions');profiles.append(actions);
-            action(actions,'新增配置',()=>{let number=1;while(settings.profiles.some(profile=>profile.name===`新配置 ${number}`))number++;settings.profiles.push({...structuredClone(defaults),name:`新配置 ${number}`,vibes:[]});settings.active=settings.profiles.length-1;save();render();},true);
-            action(actions,'复制配置',()=>{const copy={...structuredClone(p),name:p.name+' · 副本'};delete copy.id;delete copy.preview;settings.profiles.push(copy);settings.active=settings.profiles.length-1;save();render();});
-            action(actions,'删除配置',()=>deleteProfiles([p.id])).disabled=settings.profiles.length===1;
-            action(actions,batchExport?'完成多选':'多选管理',()=>{batchExport=!batchExport;render();});
-            if(batchExport){
-                const batch=node('div',undefined,'miao-profile-export'),toolbar=node('div',undefined,'miao-actions'),choices=node('div',undefined,'miao-profile-export-choices');choices.dataset.scrollKey='profile-export';batch.append(toolbar,choices);profiles.append(batch);
-                const count=node('span',undefined,'miao-selection-count'),checks=[];count.setAttribute('role','status');const update=()=>{const total=settings.profiles.filter(profile=>exportSelection.has(profile.id)).length;count.textContent=`已选 ${total} / ${settings.profiles.length} 个串${total===settings.profiles.length?' · 至少保留一个':''}`;download.disabled=total===0;remove.disabled=total===0||total===settings.profiles.length;for(const check of checks)check.closest('label').dataset.selected=String(check.checked);};
-                action(toolbar,'全选',()=>{for(const profile of settings.profiles)exportSelection.add(profile.id);for(const check of checks)check.checked=true;update();});
-                action(toolbar,'取消全选',()=>{exportSelection.clear();for(const check of checks)check.checked=false;update();});
-                const download=action(toolbar,'导出选中串',()=>runExport(settings.profiles.filter(profile=>exportSelection.has(profile.id))),true),remove=action(toolbar,'删除选中串',()=>deleteProfiles(settings.profiles.filter(profile=>exportSelection.has(profile.id)).map(profile=>profile.id)));remove.classList.add('miao-danger');batch.prepend(count);
-                for(const profile of settings.profiles){const label=node('label',undefined,'miao-switch-row'),check=node('input');check.type='checkbox';check.checked=exportSelection.has(profile.id);label.dataset.selected=String(check.checked);check.setAttribute('aria-label','勾选配置 '+profile.name);check.onchange=()=>{if(check.checked)exportSelection.add(profile.id);else exportSelection.delete(profile.id);label.dataset.selected=String(check.checked);update();};label.append(check,node('span',profile.name));choices.append(label);checks.push(check);}update();
-            }
-            const orderButton=action(actions,sortingProfiles?'完成排序':'排序',()=>{sortingProfiles=!sortingProfiles;render();});orderButton.setAttribute('aria-expanded',String(sortingProfiles));orderButton.setAttribute('aria-controls','miao-profile-order');
-            if(sortingProfiles){
-                const order=node('div',undefined,'miao-profile-order');order.dataset.scrollKey='profile-order';order.id='miao-profile-order';order.setAttribute('role','list');order.setAttribute('aria-label','配置排序');profiles.append(order);
-                settings.profiles.forEach((profile,index)=>{const row=node('div',undefined,'miao-order-row');row.dataset.profileId=profile.id;row.dataset.active=String(profile===p);row.setAttribute('role','listitem');row.append(node('span',profile.name));order.append(row);
-                    for(const [offset,label,symbol] of [[-1,'上移','↑'],[1,'下移','↓']]){const control=action(row,symbol,()=>{if(!moveProfile(settings,profile.id,offset))return;save();render();const next=[...root.querySelectorAll('.miao-order-row')].find(item=>item.dataset.profileId===profile.id);(next?.querySelector(`[data-direction="${offset}"]:not(:disabled)`)||next?.querySelector('button:not(:disabled)'))?.focus();});control.dataset.direction=String(offset);control.setAttribute('aria-label',label+'配置 '+profile.name);control.title=label;control.disabled=offset<0?index===0:index===settings.profiles.length-1;}
-                });
-            }
-            const samples=node('section',undefined,'miao-profile-samples'),sampleHeading=node('div',undefined,'miao-section-toolbar');sampleHeading.append(node('h3','当前配置例图'));
-            const refreshSample=node('button','刷新例图','miao-button');refreshSample.type='button';sampleHeading.append(refreshSample);samples.append(sampleHeading);
-            const enlargeSample=node('button','放大例图','miao-button');enlargeSample.type='button';enlargeSample.disabled=!p.preview?.url;sampleHeading.append(enlargeSample);
-            enlargeSample.onclick=safe(async()=>{if(!p.preview?.url)return;enlargeSample.disabled=true;try{await openImage(p.preview.url);}finally{paintPreviews();}});
-            const gallery=node('div',undefined,'miao-sample-gallery'),views=[];gallery.dataset.scrollKey='profile-gallery';gallery.setAttribute('role','group');gallery.setAttribute('aria-label','配置例图选择');samples.append(gallery);strategy.insertBefore(samples,eggToggle);
-            gallery.addEventListener('scroll',()=>{memory.galleryTop=gallery.scrollTop;},{passive:true});
-            const paintNames=()=>{editing.textContent='当前编辑：'+p.name;for(const view of views){
-                const selected=multiple?settings.randomProfileIds.includes(view.profile.id):view.profile===p;
-                view.name.textContent=(selected?'♡ ':'')+view.profile.name;view.image.alt=view.profile.name+' 例图';
-                view.tile.setAttribute('aria-label',(multiple?'选择生图配置 ':'选择配置 ')+view.profile.name);view.tile.setAttribute('aria-pressed',String(selected));
-                view.edit?.setAttribute('aria-label','编辑配置 '+view.profile.name);
-            }};
-            for(const profile of settings.profiles){
-                const card=node('article',undefined,'miao-sample-card'),tile=node('button',undefined,'miao-sample-tile');tile.type='button';tile.dataset.profileFocus='select:'+profile.id;card.dataset.editing=String(profile===p);card.dataset.multiple=String(multiple);
-                const visual=node('div',undefined,'miao-sample-visual'),image=node('img'),empty=node('span','暂无例图','miao-muted'),status=node('small','','miao-sample-status');image.loading='lazy';visual.append(image,empty,status);
-                const name=node('span',undefined,'miao-sample-name');tile.append(visual,name);card.append(tile);gallery.append(card);
-                bindButtonPress(tile,()=>{tile.focus({preventScroll:true});if(multiple){settings.randomProfileIds=settings.randomProfileIds.includes(profile.id)?settings.randomProfileIds.filter(id=>id!==profile.id):[...settings.randomProfileIds,profile.id];}else settings.active=settings.profiles.indexOf(profile);save();render();});
-                let edit;if(multiple){edit=node('button',undefined,'miao-sample-edit');edit.type='button';edit.title=profile===p?'当前编辑':'编辑此配置';edit.dataset.profileFocus='edit:'+profile.id;if(profile===p)edit.setAttribute('aria-current','true');const icon=node('i',undefined,'fa-solid fa-pencil');icon.setAttribute('aria-hidden','true');edit.append(icon);card.append(edit);bindButtonPress(edit,()=>{edit.focus({preventScroll:true});settings.active=settings.profiles.indexOf(profile);save();render();});}
-                const view={profile,tile,name,image,empty,status,edit};image.onerror=()=>{view.failedURL=profile.preview?.url;image.hidden=true;empty.hidden=false;empty.textContent='图片不存在';};views.push(view);
-            }
-            paintNames();
-            const promptDetails=node('details',undefined,'miao-sample-prompt');promptDetails.append(node('summary','例图提示词'));samples.append(promptDetails);
-            const samplePrompt=field(promptDetails,'通用提示词',samplePromptDraft??settings.samplePrompt,value=>{samplePromptDraft=value;memory.samplePromptDraft=value;},{type:'textarea'});samplePrompt.setAttribute('aria-label','例图提示词');
-            commitPage=async()=>{if(!samplePrompt.value.trim())throw Error('请填写例图提示词');settings.samplePrompt=samplePrompt.value.trim();samplePromptDraft=undefined;delete memory.samplePromptDraft;save();};
-            afterSave=()=>{void refreshProfilePreview(p,{ifChanged:true});};
-            refreshSample.onclick=safe(async()=>{if(getPreviewState(p).busy)return;await commitPage();await persistSettings();void refreshProfilePreview(p);});
-            paintPreviews=()=>{for(const view of views){const state=getPreviewState(view.profile);const failed=!!state.url&&view.failedURL===state.url;view.image.hidden=!state.url||failed;view.empty.hidden=!!state.url&&!failed;view.empty.textContent=failed?'图片不存在':'暂无例图';if(state.url&&!failed)bindImage(view.image,state.url,{lazy:true});view.status.textContent=state.status;view.status.hidden=!state.status;}const state=getPreviewState(p);enlargeSample.disabled=!state.url;refreshSample.disabled=state.busy;refreshSample.textContent=state.busy?state.status:'刷新例图';};paintPreviews();
-            field(profiles,'配置名称',p.name,v=>{p.name=v;paintNames();save();});
-            const modelOptions=models.some(([id])=>id===p.model)?models:[[p.model,p.model],...models];
-            field(profiles,'NAI 模型',p.model,v=>{p.model=v;p.qualityPreset=resolvePresetId(v,'quality',p.qualityPreset);p.ucPreset=resolvePresetId(v,'uc',p.ucPreset);save();render();},{options:modelOptions});
-            const workspace=node('div',undefined,'miao-config-workspace');body.append(workspace);
-            const prompts=section(workspace,'提示词');
-            const presetBox=node('div',undefined,'miao-prompt-presets');prompts.append(presetBox);
-            const presetNames={standard:'Standard',light:'Light',heavy:'Heavy',furryFocus:'Furry Focus',humanFocus:'Human Focus',none:'None'};
-            for(const [kind,key,label] of [['quality','qualityPreset','质量 Tags'],['uc','ucPreset','UC 负面预设']]){
-                const id=resolvePresetId(p.model,kind,p[key]??defaults[key]);
-                field(presetBox,label,id,value=>{p[key]=value;save();render();},{options:novelAIPresets(p.model,kind).map(item=>[item.id,presetNames[item.id]??item.name])});
-            }
-            const promptToolbar=node('div',undefined,'miao-section-toolbar'),transfer=node('div',undefined,'miao-actions');promptToolbar.append(prompts.querySelector('h3'),transfer);prompts.prepend(promptToolbar);
-            const promptUpload=node('input');promptUpload.type='file';promptUpload.accept='.json,application/json';promptUpload.hidden=true;promptUpload.dataset.miaoPromptImport='true';prompts.append(promptUpload);
-            const importPrompts=action(transfer,'导入 NAI 串',()=>promptUpload.click());
-            const exportReady=node('div',undefined,'miao-prompt-export-ready');exportReady.hidden=true;prompts.append(exportReady);
-            const runExport=async profiles=>{
-                exportReady.replaceChildren();exportReady.hidden=true;
-                showPreparedFile(exportReady,await exportPromptFile(profiles));
-            };
-            action(transfer,'导出 NAI 串',()=>runExport(p));
-            promptUpload.onchange=safe(async()=>{const file=promptUpload.files?.[0];if(!file)return;importPrompts.disabled=true;try{
-                const imported=await readPromptFiles(file,settings.profiles,{restorePreview:restorePromptPreview}),previous=settings.profiles[settings.active];ensureProfileIds(imported);
-                const first=settings.profiles.length;settings.profiles.push(...imported);settings.active=first;
-                try{await persistSettings();}catch(error){settings.profiles=settings.profiles.filter(profile=>!imported.includes(profile));settings.active=Math.max(0,settings.profiles.indexOf(previous));save();throw error;}
-                render();
-            }finally{promptUpload.value='';importPrompts.disabled=false;}});
-            const promptTabs=node('div',undefined,'miao-prompt-tabs');promptTabs.setAttribute('role','tablist');promptTabs.setAttribute('aria-label','提示词类型');prompts.append(promptTabs);
-            const fields=new Map(),tabs=new Map();
-            const sync=()=>{for(const [key,control] of fields){control.parentElement.hidden=key!==promptTab;tabs.get(key).setAttribute('aria-selected',String(key===promptTab));}};
-            for(const [key,label] of [['positive','前置正面'],['positiveSuffix','后置正面'],['negative','负面']]) {
-                const tab=node('button',label);tab.type='button';tab.setAttribute('role','tab');tab.onclick=()=>{promptTab=key;sync();};promptTabs.append(tab);tabs.set(key,tab);
-                const control=field(prompts,label+'提示词',p[key],v=>{p[key]=v;save();},{type:'textarea'});
-                control.placeholder=key==='positive'?'风格、质量、画师':key==='positiveSuffix'?'可留空':'负面标签';fields.set(key,control);
-            }sync();
-            const params=section(workspace,'生成参数');
-            const varietyToggle=node('label',undefined,'miao-switch-row'),varietyCheck=node('input');varietyCheck.type='checkbox';varietyCheck.disabled=!supportsVarietyBoost(p.model);varietyCheck.checked=!varietyCheck.disabled&&p.varietyBoost===true;
-            varietyCheck.onchange=()=>{p.varietyBoost=varietyCheck.checked;save();};varietyToggle.append(node('span','多样性'),varietyCheck);params.append(varietyToggle);
-            if(varietyCheck.disabled)params.append(node('p','当前模型不支持多样性','miao-muted'));
-            const sizeToggle=node('label',undefined,'miao-switch-row'),sizeCheck=node('input');
-            sizeCheck.type='checkbox';sizeCheck.checked=p.autoSize===true;
-            sizeCheck.onchange=()=>{p.autoSize=sizeCheck.checked;save();};
-            sizeToggle.append(node('span','尺寸自动匹配'),sizeCheck);params.append(sizeToggle);
-            const sizes=node('div',undefined,'miao-size-options');params.append(sizes);
-            for(const preset of sizePresets){const b=action(sizes,preset.name,()=>{p.width=preset.width;p.height=preset.height;save();render();});b.append(node('small',`${preset.width}×${preset.height}`));b.classList.add('miao-size-preset');b.dataset.selected=String(p.width===preset.width&&p.height===preset.height);b.setAttribute('aria-pressed',b.dataset.selected);}
-            const grid=node('div',undefined,'miao-grid');params.append(grid);
-            for(const [key,label,type] of [['width','宽度','number'],['height','高度','number'],['steps','步数','number'],['scale','Guidance','number'],['seed','种子','number'],['sampler','采样器','text'],['scheduler','噪声表','text']]){const choices=key==='sampler'?[['k_euler_ancestral','Euler Ancestral'],['k_euler','Euler'],['k_dpmpp_2m','DPM++ 2M'],['k_dpmpp_2s_ancestral','DPM++ 2S Ancestral'],['k_dpmpp_sde','DPM++ SDE']]:key==='scheduler'?[['karras','Karras'],['native','Native'],['exponential','Exponential'],['polyexponential','Polyexponential']]:null;const options=choices&&!choices.some(([id])=>id===p[key])?[[p[key],p[key]],...choices]:choices;field(grid,label,p[key],v=>{p[key]=v;save();},{type,options,wide:key==='seed'});}
-            const vibeToggle=node('label',undefined,'miao-switch-row'),vibeCheck=node('input');vibeCheck.type='checkbox';
-            vibeCheck.disabled=!vibeModelKeys[p.model];vibeCheck.checked=!vibeCheck.disabled&&p.vibeEnabled!==false;
-            vibeCheck.onchange=()=>{p.vibeEnabled=vibeCheck.checked;save();render();};vibeToggle.append(node('span','启用 Vibe'),vibeCheck);body.append(vibeToggle);
-            if(vibeCheck.disabled)body.append(node('p','当前模型不支持 Vibe','miao-muted'));
-            if(!vibeCheck.disabled&&p.vibeEnabled!==false){
-                const vibes=section(body,'Vibe');
-                field(vibes,'使用方式',p.vibeMode??'multiple',value=>{
-                    if(value==='multiple'&&(p.vibes||[]).length>4){render();throw Error('当前候选超过 4 个，请先减少勾选，再切换「多个」');}
-                    p.vibeMode=value;save();render();
-                },{options:[['random','随机 1 个'],['multiple','多个（最多 4 个）']]});
-                const choices=node('div',undefined,'miao-vibe-choices');vibes.append(choices);profileVibes(choices,p);
-            }
-        } else if(activeTab==='favorites') {
-            const view=createFavoritesView({favorites,profiles:settings.profiles,activeProfileId:p.id,initialDraft:initialFavorite,saveFavorite,removeFavorite,generateFavorite,sceneFromImage,openImage,bindImage,onError});initialFavorite=undefined;body.append(view.element);commitPage=view.commit;
-        } else if(activeTab==='vibes') {
-            const manage=section(body,'Vibe');
-            const guide=node('a','Vibe 文档');guide.href='https://github.com/AYUUKI-K/Meow-Text-to-Image/blob/main/docs/VIBE.md';guide.target='_blank';guide.rel='noopener';manage.append(guide);
-            const upload=node('input');upload.type='file';upload.accept='.zip,.naiv4vibe,.naiv4vibeBundle,.json,image/png,image/jpeg,image/webp';upload.multiple=true;upload.hidden=true;upload.dataset.miaoVibeImport='true';manage.append(upload);
-            const actions=node('div',undefined,'miao-actions');manage.append(actions);
-            manage.append(node('p','支持多选文件或导入 ZIP；可勾选多个 Vibe 打包导出。','miao-muted'));
-            const status=node('p','','miao-muted');status.setAttribute('role','status');manage.append(status);
-            const exportReady=node('div',undefined,'miao-prompt-export-ready');exportReady.hidden=true;manage.append(exportReady);
-            const list=node('div',undefined,'miao-vibe-list');manage.append(list);
-            let revision=0;
-            const refresh=async()=>{
-                const current=++revision,scrollTop=list.querySelector('[data-scroll-key]')?.scrollTop||0;
-                list.replaceChildren(node('p','读取中…','miao-muted'));
-                try{
-                    const items=await listVibes();if(current!==revision||epoch!==renderEpoch)return;list.replaceChildren();
-                    for(const id of vibeSelection)if(!items.some(item=>item.id===id))vibeSelection.delete(id);
-                    if(!items.length)list.append(node('p','暂无 Vibe','miao-muted'));
-                    if(batchVibes){
-                        const batch=node('div',undefined,'miao-profile-export miao-vibe-export'),toolbar=node('div',undefined,'miao-actions'),choices=node('div',undefined,'miao-profile-export-choices');choices.dataset.scrollKey='vibe-export';
-                        const count=node('span',undefined,'miao-selection-count'),checks=[];count.setAttribute('role','status');batch.append(count,toolbar,choices);list.append(batch);
-                        const update=()=>{count.textContent=`已选 ${vibeSelection.size} / ${items.length} 个 Vibe`;download.disabled=!vibeSelection.size||vibeTransferBusy;for(const check of checks)check.closest('label').dataset.selected=String(check.checked);};
-                        action(toolbar,'全选',()=>{for(const item of items)vibeSelection.add(item.id);for(const check of checks)check.checked=true;update();});
-                        action(toolbar,'取消全选',()=>{vibeSelection.clear();for(const check of checks)check.checked=false;update();});
-                        const download=action(toolbar,'导出选中 Vibe',async()=>{
-                            if(vibeTransferBusy)return;
-                            const ids=items.filter(item=>vibeSelection.has(item.id)).map(item=>item.id);vibeTransferBusy=true;status.textContent='正在打包 Vibe…';exportReady.hidden=true;importButton.disabled=true;
-                            try{showPreparedFile(exportReady,await exportVibeFiles(ids));status.textContent=`已打包 ${ids.length} 个 Vibe`;}
-                            catch(error){status.textContent=error.message;throw error;}
-                            finally{vibeTransferBusy=false;importButton.disabled=false;if(epoch!==renderEpoch&&activeTab==='vibes')render();else await refresh();}
-                        },true);
-                        for(const item of items){const label=node('label',undefined,'miao-switch-row'),check=node('input');check.type='checkbox';check.checked=vibeSelection.has(item.id);check.setAttribute('aria-label','勾选 Vibe '+item.name);check.onchange=()=>{if(check.checked)vibeSelection.add(item.id);else vibeSelection.delete(item.id);update();};label.append(check,node('span',item.name));choices.append(label);checks.push(check);}update();choices.scrollTop=scrollTop;
-                    }
-                    if(items.length){if(!items.some(item=>item.id===selectedVibeId))selectedVibeId=items[0].id;field(list,'当前 Vibe',selectedVibeId,value=>{selectedVibeId=value;refresh();},{options:items.map(item=>[item.id,item.name])});}
-                    for(const item of items.filter(item=>item.id===selectedVibeId)){
-                        const card=node('section',undefined,'miao-vibe-item');
-                        if(item.thumbnail){const image=node('img');image.src=item.thumbnail;image.alt=item.name;image.loading='lazy';card.append(image);}
-                        field(card,'名称',item.name,()=>{}).addEventListener('change',safe(async()=>{await renameVibe({id:item.id,name:card.querySelector('input').value});await refresh();}));
-                        const summary=node('p',item.variants.length?item.variants.map(v=>`${v.model} · ${v.information}`).join(' / '):'尚未编码','miao-muted');card.append(summary);
-                        if(item.hasImage){
-                            const grid=node('div',undefined,'miao-grid');card.append(grid);
-                            let model=vibeModelKeys[p.model]?p.model:'nai-diffusion-4-5-full',information=1;
-                            field(grid,'编码模型',model,v=>model=v,{options:models.filter(([id])=>vibeModelKeys[id])});
-                            const amount=field(grid,'信息提取量',information,v=>information=v,{type:'number'});amount.min='0';amount.max='1';amount.step='0.05';
-                            const custom=settings.naiConnection==='custom';
-                            const encode=action(card,'编码并保存',async()=>{await encodeVibe({id:item.id,model,information});await refresh();});
-                            encode.disabled=!onlineEncodingAvailable(settings);
-                            if(!encode.disabled)summary.textContent+=custom?' · 编码可能消耗额度':' · 编码 2 Anlas';
-                        }
-                        action(card,'删除 Vibe',async()=>{if(await deleteVibe(item.id))await refresh();});list.append(card);
-                    }
-                }catch(error){list.replaceChildren(node('p',error.message,'miao-muted'));}
-            };
-            upload.onchange=safe(async()=>{
-                const files=Array.from(upload.files||[]);upload.value='';if(!files.length||vibeTransferBusy)return;
-                vibeTransferBusy=true;importButton.disabled=true;status.textContent='正在导入 Vibe…';
-                try{const imported=await importVibeFiles(files);if(imported?.length)selectedVibeId=imported.at(-1).id;status.textContent=`已导入 ${imported.length} 个 Vibe`;}
-                catch(error){status.textContent=error.message;throw error;}
-                finally{vibeTransferBusy=false;importButton.disabled=false;if(epoch!==renderEpoch&&activeTab==='vibes')render();else await refresh();}
-            });
-            const importButton=action(actions,'导入 Vibe / 图片',()=>upload.click(),true);importButton.disabled=vibeTransferBusy;
-            const batchButton=action(actions,batchVibes?'完成多选':'批量导出 Vibe',async()=>{batchVibes=!batchVibes;batchButton.textContent=batchVibes?'完成多选':'批量导出 Vibe';await refresh();});action(actions,'刷新列表',refresh);
-            refresh();
-        } else if(activeTab==='resources') {
-            resourcePage=resourcesView.mount(body);
-            commitPage=resourcePage.commit;
+        for(const [id,label] of [['generation','生成'],['config','配置'],['vibes','Vibe'],['resources','资源'],['images','图库'],['favorites','收藏']].filter(([id])=>id!=='favorites'||favoritesEnabled(settings))){
+            const b=node('button',label);b.type='button';b.dataset.active=String(activeTab===id);b.setAttribute('aria-pressed',String(activeTab===id));
+            b.onclick=()=>{activeTab=id;render();root.closest('.popup-content')?.scrollTo({top:0});};tabs.append(b);
         }
-        if(activeTab==='images'){
-            const gallery=mountGalleryView({
-                root,body,settings,save,render,onError,node,section,field,action,safe,
-                listImages,deleteImages,cleanOldImages,changeFolder,
-                openImage,downloadImages,collectImage,bindImage,
-            });
+        root.append(tabs);
+
+        const body=node('div',undefined,'miao-panel-body');body.dataset.scrollKey='panel-'+activeTab;root.append(body);
+        const p=settings.profiles[settings.active]??settings.profiles[0];
+        if(activeTab==='overview')mountOverview(body,p,titles);
+        else if(activeTab==='generation')commitPage=mountGenerationView(body,epoch);
+        else if(activeTab==='config')({commit:commitPage,afterSave}=mountConfigView({
+            root,body,settings,p,models,memory,helpers:{node,safe,section,action,field,showPreparedFile},state,
+            save,persistSettings,confirmDeleteProfiles,exportPromptFile,restorePromptPreview,
+            refreshProfilePreview,getPreviewState,listVibes,openImage,bindImage,render,onError,
+            isCurrentEpoch:()=>epoch===renderEpoch,
+        }));
+        else if(activeTab==='favorites'){
+            const view=createFavoritesView({favorites,profiles:settings.profiles,activeProfileId:p.id,initialDraft:initialFavorite,saveFavorite,removeFavorite,generateFavorite,sceneFromImage,openImage,bindImage,onError});
+            initialFavorite=undefined;body.append(view.element);commitPage=view.commit;
+        }else if(activeTab==='vibes')mountVibesView({
+            body,settings,p,models,helpers:{node,safe,section,action,field,showPreparedFile},state,
+            save,listVibes,importVibeFiles,exportVibeFiles,encodeVibe,deleteVibe,renameVibe,render,
+            isCurrentTab:()=>activeTab==='vibes',isCurrentEpoch:()=>epoch===renderEpoch,
+        });
+        else if(activeTab==='resources'){resourcePage=resourcesView.mount(body);commitPage=resourcePage.commit;}
+        else if(activeTab==='images'){
+            const gallery=mountGalleryView({root,body,settings,save,render,onError,node,section,field,action,safe,listImages,deleteImages,cleanOldImages,changeFolder,openImage,downloadImages,collectImage,bindImage});
             commitPage=gallery.commit;
         }
+        commitPageGlobal=commitPage;
+
         const footer=node('footer',undefined,'miao-footer');footer.append(node('span','by 喵喵电波-NUE','miao-credit'),versionLabel,updateBox);root.append(footer);
-        const restore=()=>{if(epoch!==renderEpoch)return;
-            if(keep)for(const item of root.querySelectorAll('[data-scroll-key]')){const position=positions.get(item.dataset.scrollKey);if(position){item.scrollTop=position.top;item.scrollLeft=position.left;}}
+        const restore=()=>{
+            if(epoch!==renderEpoch)return;
+            if(keep)for(const item of root.querySelectorAll('[data-scroll-key]')){const pos=positions.get(item.dataset.scrollKey);if(pos){item.scrollTop=pos.top;item.scrollLeft=pos.left;}}
             const gallery=root.querySelector('.miao-sample-gallery');if(gallery)gallery.scrollTop=galleryTop;
             if(keep&&scroller&&outerTop!==undefined)scroller.scrollTop=outerTop;
             if(profileFocus)[...root.querySelectorAll('[data-profile-focus]')].find(item=>item.dataset.profileFocus===profileFocus)?.focus({preventScroll:true});
-        };restore();requestAnimationFrame(restore);
+        };
+        restore();requestAnimationFrame(restore);
     }
+
     for(const event of ['input','change'])root.addEventListener(event,()=>{const button=root.querySelector('.miao-save-button');if(button&&!button.disabled)button.textContent='保存';});
     root.addEventListener('miao-key-changed',()=>root.onKeyChanged?.());
     root.addEventListener('miao-role-scope-changed',()=>resourcesView.chatScopeChanged(resourcePage));
     root.addEventListener('miao-resources-changed',()=>resourcePage?.paintResources());
-    root.addEventListener('miao-profile-previews',()=>paintPreviews());
-    root.addEventListener('miao-open-section',event=>{const detail=typeof event.detail==='string'?{section:event.detail}:event.detail||{};if(detail.section==='resources'||detail.section==='favorites'&&favoritesEnabled(settings)){activeTab=detail.section;initialFavorite=detail.favorite;render();root.closest('.popup-content')?.scrollTo({top:0});}});
-    render();readVersion();checkLatest(false);return root;
+    root.addEventListener('miao-profile-previews',()=>state.paintPreviews());
+    root.addEventListener('miao-open-section',event=>{
+        const detail=typeof event.detail==='string'?{section:event.detail}:event.detail||{};
+        if(detail.section==='resources'||detail.section==='favorites'&&favoritesEnabled(settings)){
+            activeTab=detail.section;initialFavorite=detail.favorite;render();root.closest('.popup-content')?.scrollTo({top:0});
+        }
+    });
+    render();void readVersion();void checkLatest(false);return root;
 }

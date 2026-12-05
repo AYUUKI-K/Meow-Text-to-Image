@@ -106,17 +106,19 @@ export function createTavernResources({settings,worlds,regex,context,updater,per
                 if(!canRemove(name))continue;
                 try{
                     const book=await readLegacyBook(name);
-                    if(!await isUnmodifiedLegacyBook(book)||!canRemove(name))continue;
-                    try{await post('world-delete','/api/worldinfo/delete',{name});}
-                    catch(error){
-                        if(!await missingFromHost(name))throw cleanupError(`酒馆未能删除旧世界书「${name}」`,error);
-                    }
+                    if(book){
+                        if(!await isUnmodifiedLegacyBook(book)||!canRemove(name))continue;
+                        try{await post('world-delete','/api/worldinfo/delete',{name});}
+                        catch(error){
+                            if(!await missingFromHost(name))throw cleanupError(`酒馆未能删除旧世界书「${name}」`,error);
+                        }
+                    }else if(!canRemove(name))continue;
                 }catch(error){failure??=error;continue;}
                 if(!isCurrentUser())break;
                 worlds.worldInfoCache?.delete(name);
                 const selected=worlds.selected_world_info;
-                for(let i=selected.length-1;i>=0;i--)if(selected[i]===name)selected.splice(i,1);
-                worlds.world_info.globalSelect=[...selected];
+                if(Array.isArray(selected))for(let i=selected.length-1;i>=0;i--)if(selected[i]===name)selected.splice(i,1);
+                if(worlds.world_info&&typeof worlds.world_info==='object')worlds.world_info.globalSelect=Array.isArray(selected)?[...selected]:[];
                 deleted.push(name);
             }
         }finally{
@@ -190,7 +192,8 @@ export function createTavernResources({settings,worlds,regex,context,updater,per
         async readWorldOptions(){return optionSnapshot(currentBuiltin(await bundledTemplate()));},
         saveWorldOptions:(snapshot,values)=>amendBuiltin(snapshot,book=>patchWorldOptions(book,snapshot,values),optionSnapshot),
         installWorld:file=>inOrder(async()=>{
-            const data=JSON.parse(await file.text()),name=file.name.replace(/\.json$/i,'').trim();
+            if(file.size>4*1024*1024)throw Error('世界书文件过大');
+            const data=JSON.parse((await file.text()).replace(/^\uFEFF/,'')),name=file.name.replace(/\.json$/i,'').trim();
             if(!name)throw Error('世界书名称不能为空');
             if(worlds.world_names.includes(name))throw Error('酒馆已有同名世界书，请直接选择或改名后导入');
             validateWorldBook(data);

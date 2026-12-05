@@ -1,7 +1,7 @@
 import {parseHeaderMacros,preserveWorldMacros} from './world-macros.js';
 import {randomId} from '../platform/browser-crypto.js';
 import {promptTemplates} from '../prompts/prompt-templates.js';
-export const BUNDLED_RESOURCES={"schema":1,"version":"2.3.0-1201","revision":2026120301,"worldName":"[喵喵]文生图 2.3.0[插件版]","worldSHA256":"834ebfac9e1d5298ce17aa9fdfcd36db7f73d0d4cc498fbab5c1228e94f63f90","regexSHA256":"0f56dcdd0e6ae7b1825fa55d8e0c16c84ccc94cb5f994e9e4d7b151b3c753305"};
+export const BUNDLED_RESOURCES={"schema":1,"version":"2.3.0-1201","revision":2026120301,"worldName":"[喵喵]文生图 2.3.0[插件版]","worldSHA256":"cc625e92a78211a2f455ad4707ef64c595ee7ad1e4b06e3bdba5082dca78547f","regexSHA256":"7659fbe0d4d9f9332dda5241dc1d5c38791f9180957d53c7a825ed0d1dc7bf81"};
 export const RESOURCE_VERSION=BUNDLED_RESOURCES.version;
 export const WORLD_NAME=BUNDLED_RESOURCES.worldName;
 export const frameEntryTitle='自适应画幅[选开]';
@@ -20,8 +20,12 @@ export function bindWorldFrame(lists,configuredWorld,enabled){
             const name=entry?.world;
             if(!name||standaloneWorld(name)||worldEntryTitle(entry)!==frameEntryTitle)continue;
             if(name!==configuredWorld&&!bundledWorldVersion(name.replace(/\s*\(\d+\)$/,'')))continue;
-            const macros=enabled?parseHeaderMacros(entry.content).filter(m=>m.scope==='setvar'):[];
-            frames.set(name,new Map(macros.map(m=>[m.name,m.value])));
+            let macros = [];
+            if (enabled) {
+                try { macros = parseHeaderMacros(entry.content).filter(m => m.scope === 'setvar'); }
+                catch { macros = []; }
+            }
+            frames.set(name, new Map(macros.map(m => [m.name, m.value])));
         }
     }
     if(!frames.size)return lists;
@@ -92,7 +96,7 @@ export function mergeWorldEntries(existing,incoming,{preserveMacros=false,preser
     const merged={...structuredClone(existing),...structuredClone(incoming),entries};
     return preserveMacros?preserveWorldMacros(existing,merged):merged;
 }
-const regexFamily=name=>/^喵喵文生图[1-5]-/.test(name||'')?name.replace(/-\d{4}$/,''):null;
+const regexFamily=name=>/^喵喵文生图\d+-/.test(name||'')?name.replace(/-\d{4}$/,''):null;
 export function validateRegexRules(incoming){
     const list=Array.isArray(incoming)?incoming:[incoming];
     for(const rule of list)if(!rule||typeof rule.findRegex!=='string'||!rule.findRegex||typeof rule.replaceString!=='string')throw Error('不是有效的酒馆正则文件');

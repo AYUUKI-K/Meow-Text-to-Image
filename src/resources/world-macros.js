@@ -19,6 +19,8 @@ function validateValue(value){
     if(typeof value!=='string'||value.length>16000)throw Error('宏值需要是文本，且不能超过 16000 字符');
     let depth=0;for(let i=0;i<value.length-1;i++){const pair=value.slice(i,i+2);if(pair==='{{'){depth++;i++;}else if(pair==='}}'){if(!depth)throw Error('宏值包含多余的结束括号 }}');depth--;i++;}}
     if(depth)throw Error('宏值中的酒馆宏尚未闭合');
+    const roundTrip=parseHeaderMacros(`{{setvar::k::${value}}}`);
+    if(roundTrip.length!==1||roundTrip[0].value!==value)throw Error('宏值包含会破坏酒馆宏结构的括号');
 }
 export function patchWorldMacros(book,baseline,values){
     const copy=structuredClone(book),entry=header(copy);if(!entry)throw Error('当前世界书没有 tag头 条目');

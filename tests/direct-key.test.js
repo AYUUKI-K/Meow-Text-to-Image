@@ -47,3 +47,11 @@ test('custom credential has an independent persistent slot and never calls the o
     await custom.clear();assert.equal(await official.get(),'official-token');
     assert.equal(await createKeyVault(customScope,{indexedDBImpl}).get(),'');
 });
+test('IDB open failure falls back gracefully in non-persistent mode and clear',async()=>{
+    const brokenIDB={open(){const request={error:new Error('blocked')};queueMicrotask(()=>request.onerror?.());return request;}};
+    const vault=createKeyVault('idb-fail',{indexedDBImpl:brokenIDB});
+    await vault.set('session-only-token',false);
+    assert.equal(await vault.get(),'session-only-token');
+    await vault.clear();
+    assert.equal(await vault.get(),'');
+});

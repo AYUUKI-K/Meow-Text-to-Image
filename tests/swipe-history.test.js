@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {readSwipeImage,writeSwipeImage,migrateSwipeImages,swipeImageRecords,removeSwipeImages} from '../src/chat/swipe-history.js';
+import {readSwipeImage,writeSwipeImage,migrateSwipeImages,swipeImageRecords,removeSwipeImages,slotPrompt} from '../src/chat/swipe-history.js';
 import {appendImageVersion,selectImageVersion} from '../src/images/image-history.js';
 const slot='0:cat',first={url:'first.png',request:{prompt:'first'},created:1};
 const switchPage=(message,page)=>{message.swipe_id=page;message.mes=message.swipes[page];message.extra=structuredClone(message.swipe_info[page]?.extra||{});};
@@ -58,4 +58,14 @@ test('legacy duplicate prompts migrate individually into stable body positions',
     assert.equal(readSwipeImage(message,0,'body:0:cat',false,'1:cat').url,'first.png');
     assert.equal(readSwipeImage(message,0,'body:1:cat',false,'2:cat').url,'other.png');
     assert.equal(swipeImageRecords(message).length,2);
+});
+test('string swipe ids delete properly and slotPrompt normalizes both body and secondary slots',()=>{
+    const message={swipe_id:0,extra:{},swipe_info:[{extra:{}},{extra:{}}]};
+    writeSwipeImage(message,0,'body:0:cat',{...first,url:'zero.png'});
+    writeSwipeImage(message,1,'body:0:cat',{...first,url:'one.png'});
+    removeSwipeImages(message,'0');
+    assert.equal(readSwipeImage(message,0,'body:0:cat').url,'one.png');
+    assert.equal(readSwipeImage(message,1,'body:0:cat'),undefined);
+    assert.equal(slotPrompt('body:2:hello   world'),'hello world');
+    assert.equal(slotPrompt('secondary:1:hello   world'),'hello world');
 });

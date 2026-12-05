@@ -17,8 +17,9 @@ export async function retryGeneration({run,enabled=false,canContinue=()=>true,on
         try{return await run(attempt);}
         catch(error){
             if(!enabled||!isRetryableGeneration(error)||attempt>=MAX_GENERATION_RETRIES)throw error;
-            const delayMs=generationRetryDelay(error),started=now();
+            const delayMs=generationRetryDelay(error);
             await onRetry(error,{attempt,nextAttempt:attempt+1,delayMs});check();
+            const started=now();
             let waited=0;
             while(Math.max(waited,now()-started)<delayMs){
                 check();

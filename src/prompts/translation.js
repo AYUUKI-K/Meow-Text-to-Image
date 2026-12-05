@@ -22,8 +22,9 @@ export function createPromptTranslator({getHeaders,fetchImpl=fetch,wait=ms=>new 
         if(pending.has(key))return pending.get(key);
         const task=(async()=>{
             for(let attempt=0;attempt<2;attempt++){
+                const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
                 try{
-                    const response=await checkedFetch('translation-'+provider,provider==='bing'?'/api/translate/bing':'/api/translate/google',{method:'POST',headers:getHeaders(),body:JSON.stringify({text,lang:'zh-CN'}),signal:AbortSignal.timeout(15000)},{fetchImpl});
+                    const response=await checkedFetch('translation-'+provider,provider==='bing'?'/api/translate/bing':'/api/translate/google',{method:'POST',headers:getHeaders(),body:JSON.stringify({text,lang:'zh-CN'}),signal:controller.signal},{fetchImpl});
                     const result=await response.text();
                     if(!result.trim()||/^\s*(?:<!doctype|<html)/i.test(result))throw Error('未收到有效译文');
                     if(cache.size>=50)cache.delete(cache.keys().next().value);
@@ -32,7 +33,7 @@ export function createPromptTranslator({getHeaders,fetchImpl=fetch,wait=ms=>new 
                     const retryable=[408,429,500,502,503,504].includes(error.status)||error.name==='TypeError'||['TimeoutError','AbortError'].includes(error.name);
                     if(attempt||!retryable)throw error;
                     await wait(600);
-                }
+                }finally{clearTimeout(timer);}
             }
         })();
         pending.set(key,task);

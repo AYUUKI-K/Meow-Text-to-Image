@@ -21,7 +21,7 @@ export function createImageTaskTargets({getMessages,currentChat,blocks,identity}
             prompt:promptIdentity(block.prompt),secondary:Boolean(block.secondary),
             occurrence:matchingBlocks(blocks(message),block).findIndex(candidate=>candidate.start===block.start),
             messageIndex:getMessages().indexOf(message),
-            name:message.name,is_user:Boolean(message.is_user),is_system:Boolean(message.is_system),
+            name:message.name,send_date:message.send_date,is_user:Boolean(message.is_user),is_system:Boolean(message.is_system),
         };
     }
 
@@ -33,7 +33,7 @@ export function createImageTaskTargets({getMessages,currentChat,blocks,identity}
         if(!fallback||fallback.secondary)return null;
         const candidate=messages[fallback.messageIndex];
         if(!candidate||candidate.name!==fallback.name||Boolean(candidate.is_user)!==fallback.is_user||
-            Boolean(candidate.is_system)!==fallback.is_system)return null;
+            Boolean(candidate.is_system)!==fallback.is_system||(fallback.send_date!=null&&candidate.send_date!=null&&candidate.send_date!==fallback.send_date))return null;
         return matchingBlocks(blocks(candidate,fallback.swipe),fallback)[fallback.occurrence]?candidate:null;
     }
 

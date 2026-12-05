@@ -16,7 +16,7 @@ export function mountGalleryView({
     const cleanup=section(body,'历史图片');
     let selectedFolder=settings.folder,selection=[],allImages=[],folderEpoch=0,resetGalleryHeight=false;
     const selectedDays=new Set(),selectedImages=new Set();
-    let images=[],page=0,multiSelect=false;
+    let images=[],page=0,multiSelect=false,deleting=false;
     const clearSelection=()=>{
         selectedDays.clear();
         selectedImages.clear();
@@ -64,7 +64,7 @@ export function mountGalleryView({
     let downloading=false;
     downloadSelected.onclick=safe(async()=>{if(downloading)return;downloading=true;downloadSelected.textContent='正在下载…';updateSelection();try{await downloadImages(images.filter(image=>selectedImages.has(image.name)));}finally{downloading=false;downloadSelected.textContent='下载选中图片';updateSelection();}});
     action(imageControls,'取消选择',()=>{multiSelect=false;clearSelection();draw();});
-    const updateSelection=()=>{imageControls.hidden=!multiSelect;multiButton.hidden=multiSelect;selectionCount.textContent=`已选 ${selectedImages.size} 张`;removeSelected.disabled=!selectedImages.size;downloadSelected.disabled=downloading||!selectedImages.size;};
+    const updateSelection=()=>{imageControls.hidden=!multiSelect;multiButton.hidden=multiSelect;selectionCount.textContent=`已选 ${selectedImages.size} 张`;removeSelected.disabled=deleting||!selectedImages.size;downloadSelected.disabled=downloading||!selectedImages.size;};
     const list=node('div',undefined,'miao-history-list');list.setAttribute('aria-live','polite');cleanup.append(list);
 
     let drawRevision=0;
@@ -138,7 +138,7 @@ export function mountGalleryView({
         const pager=node('nav',undefined,'miao-pager');pager.setAttribute('aria-label','图片分页');
         action(pager,'上一页',()=>{page--;draw();}).disabled=page===0;
         const position=node('span',`${page+1} / ${paged.pages} · ${images.length} 张`);position.setAttribute('aria-live','polite');pager.append(position);
-        action(pager,'下一页',()=>{page++;draw();}).disabled=page+1===paged.pages;fragment.append(pager);list.replaceChildren(fragment);body.scrollTop=top;requestAnimationFrame(()=>{if(revision===drawRevision&&list.isConnected)body.scrollTop=top;});
+        action(pager,'下一页',()=>{page++;draw();}).disabled=page+1===paged.pages;fragment.append(pager);list.replaceChildren(fragment);body.scrollTop=top;requestAnimationFrame(()=>{if(revision===drawRevision&&list.isConnected){body.scrollTop=top;list.style.minHeight='';}});
     };
     async function refresh(){
         const epoch=++folderEpoch,target=selectedFolder;
@@ -162,8 +162,11 @@ export function mountGalleryView({
         }
     }
     async function deleteFromCurrentFolder(names){
+        if(deleting)return;
+        deleting=true;updateSelection();
         const target=selectedFolder;
-        if(await deleteImages(target,names)&&target===selectedFolder&&cleanup.isConnected)await refresh();
+        try{if(await deleteImages(target,names)&&target===selectedFolder&&cleanup.isConnected)await refresh();}
+        finally{deleting=false;if(cleanup.isConnected)updateSelection();}
     }
     const multiButton=action(controls,'多选',()=>{multiSelect=true;draw();});
     action(controls,'刷新列表',refresh);

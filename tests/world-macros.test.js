@@ -26,7 +26,9 @@ test('fresh-world merge preserves unrelated edits and rejects same-variable conf
 });
 test('invalid values never write an unterminated or escaped outer macro',()=>{
  const original=book('{{setvar::人格::ELLA}}'),fields=worldMacros(original);
- for(const value of ['{{user','oops}}', 'x'.repeat(16001)])assert.throws(()=>patchWorldMacros(original,fields,{[fields[0].id]:value}));
+ for(const value of ['{{user','oops}}','foo}','{{user}}}','x'.repeat(16001)])assert.throws(()=>patchWorldMacros(original,fields,{[fields[0].id]:value}));
+ const validNested=patchWorldMacros(original,fields,{[fields[0].id]:'{{user}}'});
+ assert.equal(worldMacros(validNested)[0].value,'{{user}}');
  assert.throws(()=>parseHeaderMacros('{{setvar::x::oops'),/未闭合/);
  assert.equal(worldMacros(original)[0].value,'ELLA');
 });
@@ -39,4 +41,17 @@ test('official upgrades preserve existing macro values while adding new macros a
 });
 test('worlds without a header remain usable and are not modified by optional preservation',()=>{
  const empty={entries:{}};assert.deepEqual(mergeWorldEntries(empty,empty,{preserveMacros:true}),empty);assert.deepEqual(worldMacros(empty),[]);
+});
+test('resource-macros-view commit always returns a Promise even before snapshot load',async()=>{
+ const {createResourceMacrosView}=await import('../src/ui/resource-macros-view.js');
+ const previous=globalThis.document;
+ const makeNode=tag=>({tagName:tag.toUpperCase(),className:'',textContent:'',value:'',isConnected:false,children:[],disabled:false,hidden:false,
+  append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},setAttribute(){},addEventListener(){}});
+ globalThis.document={createElement:makeNode};
+ try{
+  const view=createResourceMacrosView({read:async()=>null,save:async()=>{},onError(){}});
+  const result=view.commit();
+  assert.ok(result&&typeof result.then==='function');
+  await result;
+ }finally{globalThis.document=previous;}
 });

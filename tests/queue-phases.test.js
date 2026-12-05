@@ -215,3 +215,19 @@ test('Vibe encoding local upload failure happens after finish and cannot retain 
  const pending=runWithQueue({url:'https://fixture.invalid',keyHash:hash,generationTimeoutMs:180000,requestJSON:dispatch(q),generate:controls=>sendPrepared(prepared,{...controls,timeoutMs:180000})});
  await writing;assert.equal(q.stats().active,0);fail(new TypeError('local upload failed'));await assert.rejects(pending);assert.equal(q.stats().active,0);
 });
+test('two-phase retry-before-begin still releases the lease via /finish when aborted mid-retry',async()=>{
+ const q=new LeaseQueue(),paths=[];let alive=true,sends=0;
+ const request=dispatch(q);
+ await assert.rejects(runWithQueue({
+  url:'https://fixture.invalid',keyHash:hash,autoRetry:true,sleep:async()=>{alive=false;},canContinue:()=>alive,
+  requestJSON:async(url,opts)=>{paths.push(new URL(url).pathname);return request(url,opts);},
+  generate:controls=>sendPrepared({source:'nai-generation',send:async()=>{
+   sends++;
+   throw Object.assign(Error('busy'),{source:'nai-generation',status:429,code:'busy',retryableGeneration:true});
+  }},controls),
+ }));
+ assert.equal(sends,1);
+ assert.ok(paths.includes('/retry-generation'),`expected /retry-generation, got ${paths.join(', ')}`);
+ assert.equal(paths.at(-1),'/finish',`expected /finish cleanup, got ${paths.join(', ')}`);
+ assert.equal(q.stats().active,0);
+});

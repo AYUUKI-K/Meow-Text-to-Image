@@ -77,20 +77,22 @@ export function parseBlocks(text, pattern = delimiterPattern('image###','###')) 
         .map(match=>({...drawingContent(match[1]),raw:match[0],start:match.index}))
         .filter(block=>block.prompt).map((block,index)=>({...block,index}));
 }
+export function stripMarkdownText(value){
+    return String(value)
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g,'$1')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
+        .replace(/<!--[\s\S]*?-->/g,'')
+        .replace(/<\/?[A-Za-z][^>]*>/g,'')
+        .replace(/`{1,3}|\*{2}|_{2}|~~/g,'');
+}
 // Markdown may split lines into paragraphs, or consume a hash-only closing line.
 // Keep offsets into the rendered text so a DOM Range replaces the original spot.
 export function renderedBlockRange(text,raw,startTag,endTag){
     const exact=text.indexOf(raw);if(exact>=0)return {start:exact,end:exact+raw.length};
     const offsets=[];let compact='';
     for(let i=0;i<text.length;i++)if(!/\s/.test(text[i])){compact+=text[i];offsets.push(i);}
-    const stripMarkdown=value=>String(value)
-        .replace(/!\[([^\]]*)\]\([^)]*\)/g,'$1')
-        .replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
-        .replace(/<!--[\s\S]*?-->/g,'')
-        .replace(/<\/?[A-Za-z][^>]*>/g,'')
-        .replace(/`{1,3}|\*{2}|_{2}|~~/g,'');
     const find=value=>{
-        const candidates=[String(value),value.replace(/<\/?miao-title>/g,''),stripMarkdown(value)];
+        const candidates=[String(value),value.replace(/<\/?miao-title>/g,''),stripMarkdownText(value)];
         for(const candidate of candidates){
             const needle=candidate.replace(/\s/g,'');if(!needle)continue;
             const at=compact.indexOf(needle);if(at>=0)return {start:offsets[at],end:offsets[at+needle.length-1]+1};

@@ -114,3 +114,15 @@ test('the attached plugin book follows the current main API canvas switch across
     assert.match(entries[0].content,/\{\{getvar::画幅要求\}\}/);
     assert.deepEqual(bundledWorldTargets([standalone.world,WORLD_NAME],standalone.world),[WORLD_NAME]);
 });
+
+test('bundled easter-egg regexes reject pathological backtracking on unclosed blocks',async()=>{
+    const rules=JSON.parse(await readFile(new URL('../assets/regex.json',import.meta.url),'utf8'));
+    for(const rule of [rules[0],rules[3]]){
+        const match=/^\/([\s\S]*)\/([gimsuy]*)$/.exec(rule.findRegex);
+        const re=new RegExp(match[1],match[2]);
+        const started=Date.now();
+        re.exec('<easter_egg>'+' '.repeat(500)+'unclosed');
+        re.exec('```html\n<easter_egg>'+' '.repeat(500)+'unclosed');
+        assert.ok(Date.now()-started<50,`regex ${rule.scriptName} backtracked excessively`);
+    }
+});

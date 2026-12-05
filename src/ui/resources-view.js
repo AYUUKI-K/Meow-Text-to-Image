@@ -176,18 +176,18 @@ export function createResourcesView({
         let commitPage,refreshRoleScope;
         const resources=section(body,'提示词来源');
         const withPromptLock=async run=>{
-            const controls=[...body.querySelectorAll('input,select,button')].map(control=>[control,control.disabled]);
+            const controls=[...body.querySelectorAll('input,textarea,select,button')].map(control=>[control,control.disabled]);
             for(const [control] of controls)control.disabled=true;
             try{return await run();}finally{for(const [control,disabled] of controls)control.disabled=disabled;}
         };
-        let savingRules,worldMacrosView;
+        let savingRules,worldMacrosView,commitRules=async()=>{};
         const options=drawingOptions(settings.promptConfig),controls={};
         let switching=false;
         const selectedSource=()=>settings.tagSource;
         const source=field(resources,'来源',selectedSource(),async value=>{
             if(switching)return;switching=true;source.disabled=true;
             try{
-                if(secondaryEnabled(settings))await commitRules();else await commitPage();
+                await commitPage();
                 await withPromptLock(()=>saveSecondarySettings(value));
                 render();
             }
@@ -211,36 +211,38 @@ export function createResourcesView({
                 catch(error){picker.value=settings.customDrawingWorld??'';onError(error);}
             },{options:choices});
         }
-        const rules=secondary?section(body,'副 API 出图规则'):node('details',undefined,'miao-section');
-        if(!secondary&&!builtin){
-            rules.append(node('summary','兼容预设出图规则'));
-            rules.append(node('p','这里的设置供使用喵喵绘图规则宏的世界书或预设读取。','miao-muted'));
-            body.append(rules);
+        if(!builtin){
+            const rules=secondary?section(body,'副 API 出图规则'):node('details',undefined,'miao-section');
+            if(!secondary){
+                rules.append(node('summary','兼容预设出图规则'));
+                rules.append(node('p','这里的设置供使用喵喵绘图规则宏的世界书或预设读取。','miao-muted'));
+                body.append(rules);
+            }
+            const count=field(rules,'正文图张数',options.count.text,()=>{});
+            count.placeholder='例如 2 或 2~3';
+            const orientation=field(rules,'发送的性向',options.orientation,()=>{},{options:drawingOrientations});
+            const syncRules=()=>{
+                const current=drawingOptions(settings.promptConfig);
+                count.value=current.count.text;orientation.value=current.orientation;
+                for(const [key,control] of Object.entries(controls))control.checked=current[key];
+            };
+            commitRules=()=>{
+                if(savingRules)return savingRules;
+                const values={count:count.value,orientation:orientation.value};
+                const current=drawingOptions(settings.promptConfig);
+                for(const [key,control] of Object.entries(controls))values[key]=control.checked;
+                if(values.count===current.count.text&&values.orientation===current.orientation&&Object.keys(controls).every(key=>values[key]===current[key]))return;
+                savingRules=withPromptLock(()=>saveDrawingRules(values)).finally(()=>{savingRules=null;syncRules();});
+                return savingRules;
+            };
+            for(const [key,label] of [['title','小标题'],['egg','彩蛋任务'],['eggDescription','彩蛋解析'],['selfCheck','自检'],['nsfw','NSFW 扩展']]){
+                const wrap=node('label',undefined,'miao-switch-row'),toggle=node('input');
+                toggle.type='checkbox';toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','启用'+label);
+                toggle.checked=options[key];toggle.onchange=safe(commitRules);
+                wrap.append(node('span',label),toggle);rules.append(wrap);controls[key]=toggle;
+            }
+            count.onchange=safe(commitRules);orientation.onchange=safe(commitRules);
         }
-        const count=field(rules,'正文图张数',options.count.text,()=>{});
-        count.placeholder='例如 2 或 2~3';
-        const orientation=field(rules,'发送的性向',options.orientation,()=>{},{options:drawingOrientations});
-        const syncRules=()=>{
-            const current=drawingOptions(settings.promptConfig);
-            count.value=current.count.text;orientation.value=current.orientation;
-            for(const [key,control] of Object.entries(controls))control.checked=current[key];
-        };
-        const commitRules=()=>{
-            if(savingRules)return savingRules;
-            const values={count:count.value,orientation:orientation.value};
-            const current=drawingOptions(settings.promptConfig);
-            for(const [key,control] of Object.entries(controls))values[key]=control.checked;
-            if(values.count===current.count.text&&values.orientation===current.orientation&&Object.keys(controls).every(key=>values[key]===current[key]))return;
-            savingRules=withPromptLock(()=>saveDrawingRules(values)).finally(()=>{savingRules=null;syncRules();});
-            return savingRules;
-        };
-        for(const [key,label] of [['title','小标题'],['egg','彩蛋任务'],['eggDescription','彩蛋解析'],['selfCheck','自检'],['nsfw','NSFW 扩展']]){
-            const wrap=node('label',undefined,'miao-switch-row'),toggle=node('input');
-            toggle.type='checkbox';toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','启用'+label);
-            toggle.checked=options[key];toggle.onchange=safe(commitRules);
-            wrap.append(node('span',label),toggle);rules.append(wrap);controls[key]=toggle;
-        }
-        count.onchange=safe(commitRules);orientation.onchange=safe(commitRules);
         if(secondary){
             const api=section(body,'副API 连接'),connection=settings.secondaryTagAPI||{};
             const url=field(api,'副API 地址',connection.url,()=>{},{wide:true});
@@ -343,7 +345,10 @@ export function createResourcesView({
             action(tools,label,()=>file.click());
         };
         if(selected==='custom')upload('导入世界书',async file=>{await installWorld(file);render();});
-        upload('导入正则',async file=>installRegex(JSON.parse(await file.text())));
+        upload('导入正则',async file=>{
+            if(file.size>2*1024*1024)throw Error('正则文件过大');
+            return installRegex(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
+        });
         if(builtin){
             worldMacrosView=createResourceMacrosView({read:readWorldMacroSettings,save:saveWorldMacroSettings,onError});
             body.append(worldMacrosView.element);

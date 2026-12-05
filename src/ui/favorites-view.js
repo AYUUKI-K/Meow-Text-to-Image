@@ -8,7 +8,13 @@ export function createFavoritesView({favorites,profiles,activeProfileId,initialD
     const selectedProfiles=new Map();
     const button=(parent,label,fn)=>{const control=node('button',label,'miao-button');control.type='button';bindButtonPress(control,async()=>{if(control.disabled)return;control.disabled=true;try{await fn();}catch(error){onError(error);}finally{control.disabled=false;}});parent.append(control);return control;};
     const field=(parent,label,value,change,type='text')=>{const wrap=node('label',undefined,'miao-field'),input=node(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;input.value=value;input.setAttribute('aria-label',label);input.oninput=()=>change(input.value);wrap.append(node('span',label),input);parent.append(wrap);return input;};
-    const profileChoice=(parent,key)=>{const wrap=node('label',undefined,'miao-field'),select=node('select');wrap.append(node('span','搭配配置'),select);parent.append(wrap);select.setAttribute('aria-label','搭配配置');for(const profile of profiles){const option=node('option',profile.name);option.value=profile.id;select.append(option);}select.value=selectedProfiles.get(key)||activeProfileId;select.onchange=()=>selectedProfiles.set(key,select.value);return select;};
+    const profileChoice=(parent,key)=>{
+        const wrap=node('label',undefined,'miao-field'),select=node('select');
+        wrap.append(node('span','搭配配置'),select);parent.append(wrap);select.setAttribute('aria-label','搭配配置');
+        for(const profile of profiles){const option=node('option',profile.name);option.value=profile.id;select.append(option);}
+        const saved=selectedProfiles.get(key),preferred=profiles.some(p=>p.id===saved)?saved:profiles.some(p=>p.id===activeProfileId)?activeProfileId:profiles[0]?.id||'';
+        select.value=preferred;select.onchange=()=>selectedProfiles.set(key,select.value);return select;
+    };
     const render=()=>{
         root.replaceChildren();
         const toolbar=node('div',undefined,'miao-section-toolbar');toolbar.append(node('h3','提示词收藏'));root.append(toolbar);
@@ -27,7 +33,7 @@ export function createFavoritesView({favorites,profiles,activeProfileId,initialD
             upload.onchange=()=>{const next=[...upload.files];if(draft.images.length+next.length>FAVORITE_IMAGE_LIMIT){upload.value='';onError(Error(`每条收藏最多 ${FAVORITE_IMAGE_LIMIT} 张例图`));return;}files=next;selected.textContent=files.length?`待上传：${files.map(file=>file.name).join('、')}`:'未选择新例图';};
             const actions=node('div',undefined,'miao-actions');form.append(actions);
             const submit=button(actions,'保存收藏',()=>commit()),regenerate=button(actions,'保存并生成',()=>commit(true));regenerate.classList.add('miao-primary');button(actions,'取消编辑',()=>{draft=null;files=[];render();});
-            commit=(generate=false)=>{if(saving)return saving;if(generate&&draft.images.length+files.length>=FAVORITE_IMAGE_LIMIT)throw Error(`每条收藏最多 ${FAVORITE_IMAGE_LIMIT} 张例图，请先移除部分例图再生成`);const profileId=select.value,controls=[...form.querySelectorAll('input,textarea,select,button')];controls.forEach(control=>control.disabled=true);submit.textContent='保存中…';if(generate)regenerate.textContent='生成中…';saving=(async()=>{let saved=false;try{const item=await saveFavorite(draft,files);draft=favoriteDraft(item);files=[];saved=true;selectedProfiles.set(item.id,profileId);if(generate)await generateFavorite(item,profileId);draft=null;render();}catch(error){if(saved)render();throw error;}finally{saving=null;controls.forEach(control=>control.disabled=false);submit.textContent='保存收藏';regenerate.textContent='保存并生成';}})();return saving;};
+            commit=(generate=false)=>{if(saving)return saving;if(generate&&draft.images.length+files.length>=FAVORITE_IMAGE_LIMIT)throw Error(`每条收藏最多 ${FAVORITE_IMAGE_LIMIT} 张例图，请先移除部分例图再生成`);const profileId=select.value,controls=[...form.querySelectorAll('input,textarea,select,button')];controls.forEach(control=>control.disabled=true);submit.textContent='保存中…';if(generate)regenerate.textContent='生成中…';saving=(async()=>{let saved=false;try{const item=await saveFavorite(draft,files);draft=favoriteDraft(item);files=[];saved=true;selectedProfiles.set(item.id,profileId);if(generate)await generateFavorite(item,profileId);draft=null;if(root.isConnected)render();}catch(error){if(saved&&root.isConnected)render();throw error;}finally{saving=null;controls.forEach(control=>control.disabled=false);submit.textContent='保存收藏';regenerate.textContent='保存并生成';}})();return saving;};
             return;
         }
         commit=async()=>{};
@@ -46,10 +52,11 @@ export function createFavoritesView({favorites,profiles,activeProfileId,initialD
                 const actions=node('div',undefined,'miao-actions');card.append(actions);
                 button(actions,'编辑',()=>{draft=favoriteDraft(item);files=[];render();});
                 const needsReview='negative' in item||'positiveSuffix' in item;
-                const generate=button(actions,'用此配置生成',async()=>{generate.textContent='生成中…';select.disabled=true;try{await generateFavorite(item,select.value);drawList();}finally{generate.textContent='用此配置生成';select.disabled=false;}});generate.disabled=needsReview||item.images.length>=FAVORITE_IMAGE_LIMIT;
+                let cardBusy=false;
+                const generate=button(actions,'用此配置生成',async()=>{if(cardBusy)return;cardBusy=true;generate.textContent='生成中…';select.disabled=true;try{await generateFavorite(item,select.value);if(root.isConnected)drawList();}finally{cardBusy=false;generate.textContent='用此配置生成';select.disabled=false;}});generate.disabled=needsReview||item.images.length>=FAVORITE_IMAGE_LIMIT;
                 if(needsReview)card.append(node('p','请先编辑，确认只保留模型场景词后保存。可在原聊天中使用「从例图提取场景词」。','miao-muted'));
                 else if(generate.disabled)card.append(node('p',`已有 ${FAVORITE_IMAGE_LIMIT} 张例图，请编辑移除部分例图后再生成。`,'miao-muted'));
-                button(actions,'删除收藏',async()=>{if(await removeFavorite(item.id))drawList();});cards.append(card);
+                button(actions,'删除收藏',async()=>{if(cardBusy)return;cardBusy=true;try{if(await removeFavorite(item.id)&&root.isConnected)drawList();}finally{cardBusy=false;}});cards.append(card);
             }
             list.append(node('p','同一段场景词可以搭配不同配置反复生成，按正常生图计费；新图会加入这条收藏。删除收藏只移除记录，图片文件保留。','miao-muted'));
             const pager=node('nav',undefined,'miao-pager');pager.setAttribute('aria-label','收藏分页');list.append(pager);button(pager,'上一页',()=>{page--;drawList();}).disabled=page===0;pager.append(node('span',`${page+1} / ${paged.pages} · ${items.length} 条`));button(pager,'下一页',()=>{page++;drawList();}).disabled=page+1===paged.pages;

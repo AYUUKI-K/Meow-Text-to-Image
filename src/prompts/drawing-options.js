@@ -40,7 +40,7 @@ export function drawingOptions(config) {
 export function withDrawingOptions(config, values) {
     const count = drawingCount(values.count).text;
     if (!drawingOrientations.some(([value]) => value === values.orientation)) throw Error('性向特化无效');
-    if (config.version === 2) {
+    if (config?.version === 2) {
         const enabledById = {...config.enabledById};
         for (const [key,[id]] of Object.entries(drawingModules)) enabledById[id] = Boolean(values[key]);
         return validateTreeSettings({...config, params:{...config.params,count}, enabledById, orientation:values.orientation});
@@ -60,14 +60,14 @@ export function limitDrawingCount(count, max) {
 export function drawingSpecialization(config, options) {
     if (!options.nsfw || !options.orientation) return '';
     const key = options.orientation.toLowerCase();
-    if (config.version === 2) return treeText(config,`orientation.${key}`);
+    if (config?.version === 2) return treeText(config,`orientation.${key}`);
     const template = config.overrides?.[key] ?? promptTemplates[key]?.content ?? '';
     return parseHeaderMacros(template).find(macro=>macro.name==='性向绘画')?.value ?? '';
 }
 
 export function drawingNsfwRules(config, options) {
     if (!options.nsfw) return '';
-    if (config.version === 2) return effectiveEnabled(config,'nsfw.rules') ? treeText(config,'nsfw.rules') : '';
+    if (config?.version === 2) return effectiveEnabled(config,'nsfw.rules') ? treeText(config,'nsfw.rules') : '';
     const template = config.overrides?.nsfw ?? promptTemplates.nsfw.content;
     return parseHeaderMacros(template).map(macro=>macro.value).join('\n');
 }
@@ -94,7 +94,7 @@ export function worldDrawingPolicy(config, eggDialogue) {
     const options = drawingOptions(config);
     const versionTwo = config?.version === 2;
     const description = versionTwo ? treeText(config,'egg.description') : '用 <easter_egg> 和 </easter_egg> 包住彩蛋解析。';
-    const eggMarker = String((versionTwo ? config.params.eggMarker : config?.fixed?.彩蛋标签) ?? '').trim();
+    const eggMarker = String((versionTwo ? config.params?.eggMarker : config?.fixed?.彩蛋标签) ?? '').trim();
     return [
         drawingOutputRule({...options,eggDialogue}),
         '每张图（含彩蛋）单独选画幅。先确定镜头里要看清的主体：左右展开的场景或并排人物用 [[miao-size:landscape]]；从头到脚的全身或纵向动作用 [[miao-size:portrait]]；居中头像或紧凑特写用 [[miao-size:square]]。同一人物拍全身和拍脸可以选不同画幅。只看本张图的取景，画外人物和远处背景不决定画幅。没有默认画幅，多张图也可以同幅。 在绘图起始标签的下一行只写选中的完整标记，再换行写英文画面 tag。',

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {archiveContext,rememberImage,archiveItems,browseArchive,archiveImageURL,imageArchiveLocation,validateArchivePath} from '../src/images/image-archives.js';
+import {isProtectedHistoryImage} from '../src/images/image-cleanup.js';
 const origin='https://tavern/';
 const image=(number,extra={})=>({folder:'miao-nai',name:'miao-179273784770'+number+'.png',...extra});
 
@@ -29,4 +30,11 @@ test('owned image URL validation keeps legacy nested links usable and rejects tr
  for(const folder of ['root','root/card/chat']){const url=archiveImageURL(folder,image(1).name);assert.deepEqual(imageArchiveLocation(url,origin),{folder,name:image(1).name});}
  for(const folder of ['../bad','/absolute','root//chat','root/a/b/c','root\\escape'])assert.throws(()=>validateArchivePath(folder));
  assert.throws(()=>imageArchiveLocation('https://outside/user/images/root/'+image(1).name,origin));assert.throws(()=>archiveImageURL('root','user.png'));
+});
+test('cross-origin saved favorite and profile preview URLs remain protected during history cleanup',()=>{
+ const item={folder:'miao-nai',name:'miao-1792737847701.png',url:'/user/images/miao-nai/miao-1792737847701.png'};
+ const profile={preview:{url:'https://other-host.invalid/user/images/miao-nai/miao-1792737847701.png'}};
+ assert.equal(isProtectedHistoryImage(item,{profiles:[profile],favorites:[],base:origin}),true);
+ const favItem={folder:'miao-nai',name:'miao-1792737847702.png',url:'/user/images/miao-nai/miao-1792737847702.png'};
+ assert.equal(isProtectedHistoryImage(favItem,{profiles:[],favorites:[{images:['https://other-host.invalid/user/images/miao-nai/miao-1792737847702.png']}],base:origin}),true);
 });

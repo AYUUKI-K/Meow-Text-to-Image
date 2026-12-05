@@ -26,6 +26,7 @@ export async function prepareGeneration(run,{timeoutMs=20000,canContinue=()=>tru
             check();
             return run(controller.signal);
         });
+        work.catch(()=>{});
         const result=await Promise.race([work,cancelled]);check();return result;
     }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }

@@ -14,10 +14,10 @@ export function resolveCapture(text, capture) {
 
 export function captureTemplate(text) {
   const wrapped = prompt => '{{miao_image_start}}' + prompt + '{{miao_image_end}}';
-  return text.replace(/image###((?:(?!image###)[^\r\n])*?)###/g, (_, prompt) => wrapped(prompt))
-    .replace(/(^|\r?\n)([ \t]*)image###([ \t]*\r?\n(?:(?!image###)[\s\S])*?)###(?=[ \t]*(?:\r?\n|$))/g,
+  return text.replace(/image###((?:(?!image###)[^\r\n])*?)###/gi, (_, prompt) => wrapped(prompt))
+    .replace(/(^|\r?\n)([ \t]*)image###([ \t]*\r?\n(?:(?!image###)[\s\S])*?)###(?=[ \t]*(?:\r?\n|$))/gi,
       (_, newline, indent, prompt) => newline + indent + wrapped(prompt))
-    .replace(/image###/g, '{{miao_image_start}}');
+    .replace(/image###/gi, '{{miao_image_start}}');
 }
 
 export function paragraphsOf(body) {
@@ -46,8 +46,10 @@ export function eggBoundary(body, marker = '') {
     ?? /<\/meow_?fm\s*>/i.exec(body);
   if (xml) return {start: xml.index, end: xml.index + xml[0].length};
   let offset = 0;
+  const bracketed=marker&&!/[<>]/.test(marker)?`<${marker}>`:'';
   for (const line of body.split('\n')) {
-    if (marker && line.trim() === marker) return {start: offset, end: offset + line.trimEnd().length};
+    const trimmed=line.trim();
+    if (marker && (trimmed === marker || (bracketed && trimmed === bracketed))) return {start: offset, end: offset + line.trimEnd().length};
     offset += line.length + 1;
   }
 }

@@ -22,8 +22,8 @@ test('explicit upstream reasons are classified, extracted from nested JSON and p
     assert.equal(httpRequestError({source:'nai-generation',status:500,body:'Not enough Anlas'}).retryableGeneration,false);
 });
 test('known keys and bearer tokens are redacted before displaying service details',()=>{
-    const e=httpRequestError({source:'nai-generation',status:400,body:JSON.stringify({message:'Bad test-secret Authorization: Bearer private-token api_key=hidden-key'}),secrets:['test-secret']});
-    assert.doesNotMatch(e.message,/test-secret|private-token|hidden-key/);assert.match(e.message,/已隐藏/);
+    const e=httpRequestError({source:'nai-generation',status:400,body:JSON.stringify({message:'Bad test-secret Authorization: Bearer private-token Authorization: Basic dXNlcjpwYXNz token=pst-novelsecret12345 api_key=hidden-key'}),secrets:['test-secret']});
+    assert.doesNotMatch(e.message,/test-secret|private-token|hidden-key|dXNlcjpwYXNz|pst-novelsecret12345/);assert.match(e.message,/已隐藏/);
 });
 test('network and timeout errors retain their names so queue and retry safety still work',async()=>{
     for(const name of ['TypeError','TimeoutError','AbortError'])await assert.rejects(checkedFetch('nai-generation','/fixture',{}, {fetchImpl:async()=>{throw Object.assign(Error('raw'),{name});}}),e=>e.name===name&&e.source==='nai-generation'&&e.message.includes('不确定'));

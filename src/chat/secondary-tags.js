@@ -58,7 +58,8 @@ export function secondaryProfiles(host, message, {includePersona, includeCharact
 }
 
 export async function prepareSecondaryChat(chat, message, {includeContext, includeUser, applyRegex, clean}) {
-    const earlier = chat.slice(0, chat.indexOf(message)).filter(item => !item.is_system && item.role !== 'tool');
+    const at = chat.indexOf(message);
+    const earlier = (at < 0 ? [] : chat.slice(0, at)).filter(item => !item.is_system && item.role !== 'tool');
     const depthOf = new Map(earlier.map((item, index) => [item, earlier.length - index]));
     const history = includeContext ? earlier.slice(-12) : [];
     const lastUser = includeUser ? earlier.findLast(item => item.is_user) : undefined;

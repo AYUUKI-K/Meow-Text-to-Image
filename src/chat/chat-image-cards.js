@@ -126,14 +126,28 @@ export function createChatImageCards({
         if(versionLabel){
                 const navigation=el('nav',undefined,'miao-version-nav');navigation.setAttribute('aria-label','图片版本');actions.append(navigation);
                 const switchTo=async offset=>{
-                    // Cards may outlive their captured record after chat state updates.
-                    const currentMessage=liveMessage(message);if(!currentMessage)return;
-                    const occurrence=Number(card.dataset.miaoOccurrence),currentBlock=matchingBlocks(blocks(currentMessage),block)[occurrence];
+                    const currentMessage=liveMessage(message);
+                    if(!card.isConnected||currentChat()!==cardChat||!currentMessage||(currentMessage.swipe_id??0)!==cardSwipe)return;
+                    const occurrence=Number(card.dataset.miaoOccurrence);
+                    const available=blocks(currentMessage);
+                    const currentBlock=available.find(b=>b.start===block.start&&b.raw===block.raw)??matchingBlocks(available,block)[occurrence];
                     if(!currentBlock)return;
-                    const currentKey=identity(currentMessage,currentBlock),live=state(currentMessage,currentKey);if(!live||!selectImageVersion(live,offset))return;
-                    writeSwipeImage(currentMessage,currentMessage.swipe_id??0,blockSlot(currentBlock),live);
-                    const replacement=makeCard(currentMessage,currentBlock);replacement.querySelector('.miao-image-tools').hidden=false;
-                    card._cancelGesture?.();card.replaceWith(replacement);await saveChat();
+                    const currentKey=identity(currentMessage,currentBlock),live=state(currentMessage,currentKey);
+                    if(!live)return;
+                    const previousSelected=live.selected;
+                    if(!selectImageVersion(live,offset))return;
+                    const slot=blockSlot(currentBlock);
+                    writeSwipeImage(currentMessage,cardSwipe,slot,live);
+                    const replacement=makeCard(currentMessage,currentBlock,{eager:true});replacement.querySelector('.miao-image-tools').hidden=false;
+                    card._cancelGesture?.();card.replaceWith(replacement);
+                    try{
+                        if(await saveChat()===false)throw Error('保存聊天失败');
+                    }catch(error){
+                        live.selected=previousSelected;
+                        writeSwipeImage(currentMessage,cardSwipe,slot,live);
+                        if(replacement.isConnected){const restored=makeCard(currentMessage,currentBlock,{eager:true});replacement._cancelGesture?.();replacement.replaceWith(restored);}
+                        notices.error(String(error?.message||error),'切换图片版本失败',{escapeHtml:true});
+                    }
                 };
                 const prev=button('‹',()=>switchTo(-1),navigation);prev.setAttribute('aria-label','上一张');prev.title='上一张';
             const count=el('span',versionLabel,'miao-version-count');count.setAttribute('aria-live','polite');navigation.append(count);
@@ -158,7 +172,7 @@ export function createChatImageCards({
             actions.hidden=false;button(task?.status||'生成插图',()=>generate(message,block)).disabled=!!task;
             if(favorites)button('收藏提示词',()=>openSettings('favorites',{name:'提示词收藏',positive:block.prompt,images:[]}));
             button('查看提示词',()=>{
-                const profile=settings.profiles[settings.active],enabled=profileVibeEnabled(profile);
+                const profile=settings.profiles[settings.active]??settings.profiles[0],enabled=profileVibeEnabled(profile);
                 const policy=settings.profileSelectionMode==='random'||settings.eggProfileEnabled?`普通图：${settings.profileSelectionMode==='random'?'生成时从随机池选取 1 个配置':profile.name}${settings.eggProfileEnabled?'；最后一张：'+(settings.profiles.find(p=>p.id===settings.eggProfileId)?.name||'需重新选择'):''}`:'';
                 return showPrompt(block.prompt,enabled?(profile.vibes||[]).map(v=>({...v,name:settings.vibeLibrary?.find(item=>item.id===v.id)?.name||v.name||v.id})):[],profile.name,true,enabled,tagEditor(message,block),policy);
             });

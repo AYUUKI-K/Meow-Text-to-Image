@@ -1,6 +1,4 @@
 import {planHistoryCleanup,isProtectedHistoryImage} from './src/images/image-cleanup.js';
-import {createErrorView} from './src/ui/error-view.js';
-import {summarizeError} from './src/platform/error-summary.js';
 import {defaultPromptSettings,migrateExternalPromptSettings,migratePromptSettings} from './src/prompts/prompt-settings.js';
 import {selectGenerationProfile,reconcileProfileSelection,eggDialogueLanguage,needsWorldFrame} from './src/profiles/profile-selection.js';
 import {parseGenerationBody,selectEggBlock,generationCandidates,createEggMarkerCache} from './src/profiles/easter-egg-selection.js';
@@ -11,21 +9,18 @@ import {randomId} from './src/platform/browser-crypto.js';
 import {createFavorites,validateFavorite,favoritesEnabled,FAVORITE_FOLDER,FAVORITE_IMAGE_LIMIT} from './src/prompts/prompt-favorites.js';
 import {generationOptions,migrateGenerationOptions,migrateGenerationMode} from './src/generation/generation-options.js';
 import {waitForGeneration} from './src/generation/generation-delay.js';
-import {showPagePopup} from './src/ui/page-popup.js';
-import {showSettingsWindow} from './src/ui/settings-window.js';
 import {showPanelPage} from './src/ui/panel-page.js';
 import {showFloatingIconPicker} from './src/ui/icon-picker.js';
 import {defaultFontAwesomeIcon,validFontAwesomeIcon} from './src/ui/fontawesome-icons.js';
 import {createNotifications} from './src/ui/notifications.js';
 import {createQueueTransport} from './src/queue/queue-network.js';
 import {hostFetch} from './src/platform/host-fetch.js';
-import {bindButtonPress} from './src/ui/button-press.js';
 import {interfaceIcon} from './src/ui/interface-icons.js';
-import {checkedFetch,inStage,errorTitle,redactErrorText} from './src/platform/request-errors.js';
+import {checkedFetch,inStage,errorTitle} from './src/platform/request-errors.js';
 import {blobBase64,decodeImage,prepareImageExport} from './src/images/image-export.js';
 import {createImagePresentation} from './src/images/image-presentation.js';
 import {showImageBatchExport} from './src/ui/image-batch-export.js';
-import {readGenerationMetadata,generationInfo} from './src/images/image-metadata.js';
+import {summarizeError} from './src/platform/error-summary.js';
 import {promptFileData,promptBundleData,promptFilename,PROMPT_FILE_LIMIT,PROMPT_BUNDLE_LIMIT} from './src/prompts/prompt-files.js';
 import {editedTag} from './src/prompts/tag-edit.js';
 import {secondaryEnabled,manualSecondaryGeneration,secondaryConnection,secondaryChatURL,requestSecondaryModels,secondaryPattern} from './src/prompts/secondary-tags.js';
@@ -43,7 +38,9 @@ import { getContext, extension_settings } from '../../../extensions.js';
 import * as extensionAPI from '../../../extensions.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import * as hostUtils from '../../../utils.js';
-import {createFloatingEntry,bindImageZoom} from './src/ui/interactions.js';
+import {createFloatingEntry} from './src/ui/interactions.js';
+import {el} from './src/ui/dom.js';
+import {createModals} from './src/ui/modals.js';
 import {persistHostSettings} from './src/platform/settings-save.js';
 import {createPromptTranslator} from './src/prompts/translation.js';
 import {drawingSource} from './src/resources/legacy-drawing-worlds.js';
@@ -68,7 +65,7 @@ import {archiveContext,validateArchivePath,archiveImageURL,imageArchiveLocation,
 import {createProfilePreviews,ensureProfileIds,sampleSignature,SAMPLE_PROMPT} from './src/profiles/profile-previews.js';
 import {downloadImageSelection,downloadLocalPNG,downloadBrowserBlob} from './src/images/downloads.js';
 import {blockSlot,promptIdentity,migrateSwipeImages,readSwipeImage,writeSwipeImage,createImageFoldSaver,moveSwipeImage,swipeImageRecords,removeSwipeImages} from './src/chat/swipe-history.js';
-import { defaults, parseBodyBlocks, buildRequest, latestImageMessage, canAutoGenerate, validateFolder, imageDay, imageURL, normalizeProfile, delimiterPattern } from './src/core/core.js';
+import { defaults, parseBodyBlocks, buildRequest, latestImageMessage, canAutoGenerate, validateFolder, imageDay, normalizeProfile, delimiterPattern } from './src/core/core.js';
 
 await (window.__TAURITAVERN__?.ready??window.__TAURITAVERN_MAIN_READY__);
 const isTT=()=>Boolean(window.__TAURITAVERN__);
@@ -76,7 +73,12 @@ const ID='miao_nai_image';
 const base=new URL('.',import.meta.url);
 const ctx=()=>getContext();
 const requestQueue=createQueueTransport({getHeaders:()=>ctx().getRequestHeaders(),allowRelay:()=>!isTT()});
-const updater=createExtensionUpdater({moduleURL:import.meta.url,getHeaders:()=>ctx().getRequestHeaders(),getGlobal:name=>extensionAPI.extensionTypes?.[name]==='global'});
+let updater;
+try{
+    updater=createExtensionUpdater({moduleURL:import.meta.url,getHeaders:()=>ctx().getRequestHeaders(),getGlobal:name=>extensionAPI.extensionTypes?.[name]==='global'});
+}catch(error){
+    updater={check:async()=>{throw error;},install:async()=>{throw error;}};
+}
 const newInstallation=extension_settings[ID]==null;
 const settings=extension_settings[ID] ??= {enabled:true,stream:false,pattern:'image###([\\s\\S]*?)###',profiles:[{...defaults}],active:0,installed:false};
 const savedDrawingSource=drawingSource(settings);
@@ -84,36 +86,38 @@ if(settings.customDrawingWorld===undefined&&settings.world&&!bundledWorldVersion
 settings.tagSource=savedDrawingSource;
 const notices=createNotifications(settings,toastr);
 const generationModeMigrated=migrateGenerationMode(settings);
-settings.theme = 'auto';
-settings.folder ??= 'miao-nai';
-settings.folders ??= ['miao-nai'];
+settings.theme='auto';
+settings.folder??='miao-nai';
+settings.folders??=['miao-nai'];
 settings.imageArchive??={};
 delete settings.archiveMode;
 delete settings.libraryView;
 settings.samplePrompt??=SAMPLE_PROMPT;
+if(!Array.isArray(settings.profiles)||!settings.profiles.length)settings.profiles=[{...defaults}];
 settings.profiles=settings.profiles.map(normalizeProfile);
+settings.active=Math.max(0,Math.min(settings.profiles.length-1,Number.isInteger(settings.active)?settings.active:0));
 const generationOptionsMigrated=migrateGenerationOptions(settings,{newInstallation});
 const connectionMigrated=migrateConnection(settings,{newInstallation});
-settings.floatingReroll ??= false;
+settings.floatingReroll??=false;
 settings.floatingIconType=settings.floatingIconType==='fontawesome'?'fontawesome':'default';
 if(!validFontAwesomeIcon(settings.floatingIcon))settings.floatingIcon={...defaultFontAwesomeIcon};
 settings.exportFormat=settings.exportFormat==='jpg'?'jpg':'png';
-settings.queueUrl ||= 'https://miao-image-queue.savlu329.workers.dev';
-settings.keyHash ??= '';
-settings.rememberDirectKey ??= false;
+settings.queueUrl||='https://miao-image-queue.savlu329.workers.dev';
+settings.keyHash??='';
+settings.rememberDirectKey??=false;
 if(settings.startTag===undefined){
     const legacy=(settings.pattern||'').match(/^(.*?)\(\[\\s\\S\]\*\?\)(.*?)$/);
     settings.startTag=legacy?legacy[1].replace(/\\(.)/g,'$1'):'image###';
     settings.endTag=legacy?legacy[2].replace(/\\(.)/g,'$1'):'###';
 }
-settings.endTag ??= '###';
+settings.startTag=String(settings.startTag||'').trim()||'image###';
+settings.endTag=String(settings.endTag||'').trim()||'###';
 // The visible delimiters are authoritative, including for legacy saved patterns.
-settings.pattern = delimiterPattern(settings.startTag,settings.endTag);
+settings.pattern=delimiterPattern(settings.startTag,settings.endTag);
 const running=new Map();
-let queue=Promise.resolve(), streamActive=false, timer, autoScheduled=false, generationChat=null, settingsHost=null;
-let settingsPopup=null,pendingSettingsConfirm=null,autoSession=null,floatingDispose=()=>{};
+let queue=Promise.resolve(),streamActive=false,timer,streamScanTimer=null,autoScheduled=false,generationChat=null,settingsHost=null;
+let settingsPopup=null,autoSession=null,floatingDispose=()=>{};
 const save=()=>ctx().saveSettingsDebounced();
-if(generationOptionsMigrated||connectionMigrated||generationModeMigrated)ctx().saveSettingsDebounced();
 const enqueue=run=>{const job=queue.then(run);queue=job.catch(()=>{});return job;};
 const persistSettings=()=>persistHostSettings({saveNow:async()=>{const host=await import('../../../../script.js');return host.saveSettings();},source:ctx().eventSource,event:ctx().eventTypes.SETTINGS_UPDATED});
 const saveImageChat=()=>inStage('chat-save',async()=>{
@@ -126,6 +130,7 @@ const saveImageFold=createImageFoldSaver({
 const favorites=createFavorites({settings,persist:persistSettings});
 const imagePresentation=createImagePresentation({fetchImage:hostFetch});
 const bindImage=(image,url,options)=>imagePresentation.bind(image,url,options);
+const copyText=text=>typeof hostUtils.copyText==='function'?hostUtils.copyText(text):navigator.clipboard.writeText(text);
 function saveGeneratedImage(data,folder,name){
     return inStage('image-save',()=>saveBase64AsFile(data,folder,name,'png'));
 }
@@ -181,104 +186,31 @@ const direct=createDirectClient({settings,save,onDiagnostic:entry=>console.error
     if(key&&(!connection.keyHash||actualHash!==connection.keyHash))throw Error('直连 Key 与当前配置不匹配，请在本插件重新保存当前 Key');
     return key;
 },unzipPNG:unzipNAIPNG});
-function el(tag,text,cls) { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; if(cls)n.className=cls; return n; }
-async function showPopup(content,type,input='',options={}){
-    if(type===POPUP_TYPE.TEXT&&content?.matches?.('.miao-settings'))return showSettingsWindow(content,{...options,getPosition:()=>settings.windowPosition,savePosition:value=>{settings.windowPosition=value;save();}});
-    if(type===POPUP_TYPE.TEXT&&content?.matches?.('.miao-image-viewer')){
-        settingsPopup?.focus?.();
-        const parent=settingsPopup?.dlg?.isConnected?settingsPopup.dlg:settingsHost?.closest('dialog');
-        return parent?showPanelPage(content,{...options,parent}):openSettings(undefined,undefined,{content,options});
-    }
-    if(isTT()&&type===POPUP_TYPE.TEXT&&content?.matches?.('.miao-settings,.miao-prompt-view,.miao-error-view'))return showPagePopup(content,{...options,parent:content.matches('.miao-settings')?undefined:settingsHost?.closest('dialog')});
-    let dispose=()=>{};
-    try{return await callGenericPopup(content,type,input,{...options,animation:'none',onOpen:popup=>{
-        const dialog=popup.dlg;dialog.classList.add('miao-modal');
-        const viewport=window.visualViewport;
-        const fit=()=>{dialog.style.setProperty('--miao-vv-width',(viewport?.width||innerWidth)+'px');dialog.style.setProperty('--miao-vv-height',(viewport?.height||innerHeight)+'px');dialog.style.setProperty('--miao-vv-left',(viewport?.offsetLeft||0)+'px');dialog.style.setProperty('--miao-vv-top',(viewport?.offsetTop||0)+'px');};
-        fit();viewport?.addEventListener('resize',fit);viewport?.addEventListener('scroll',fit);window.addEventListener('resize',fit);
-        dispose=()=>{viewport?.removeEventListener('resize',fit);viewport?.removeEventListener('scroll',fit);window.removeEventListener('resize',fit);};
-        options.onOpen?.(popup);
-    }});}finally{dispose();}
-}
 
-const errorDialogs=new Map();
-async function errorPopup(error,{detail=false}={}) {
-    const title=errorTitle(error),info=summarizeError(error),summary=info.diagnostic;
-    if(isTT()&&!detail){notices.error(info.brief,title,{escapeHtml:true,onclick:()=>{void errorPopup(error,{detail:true});}});return;}
-    if(errorDialogs.has(summary))return errorDialogs.get(summary);
-    const box=createErrorView(error,{title:'喵喵文生图：'+title,copyText:text=>typeof hostUtils.copyText==='function'?hostUtils.copyText(text):navigator.clipboard.writeText(text)});
-    const pending=showPopup(box,POPUP_TYPE.TEXT);errorDialogs.set(summary,pending);
-    try{return await pending;}finally{errorDialogs.delete(summary);}
-}
-const guard=fn=>(...args)=>Promise.resolve().then(()=>fn(...args)).catch(errorPopup);
-async function confirmSettings(question,title='确认删除',{parent,confirmLabel='删除'}={}){
-    if(pendingSettingsConfirm)return false;
-    if(!isTT()){
-        const content=el('div');content.append(el('h3',title));
-        if(typeof question==='string')content.append(el('p',question));else content.append(question);
-        const pending=showPopup(content,POPUP_TYPE.CONFIRM,'',{okButton:confirmLabel,cancelButton:'取消'});
-        pendingSettingsConfirm=()=>{};
-        try{return (await pending)===1;}finally{pendingSettingsConfirm=null;}
-    }
-    const settingsDialog=parent||settingsHost?.closest('dialog'),standalone=!settingsDialog;
-    const dialog=settingsDialog||el('div',undefined,'miao-confirm-dialog');
-    const body=standalone?el('div',undefined,'popup-body'):dialog.querySelector('.popup-body')||dialog;
-    const content=standalone?el('div',undefined,'popup-content'):dialog.querySelector('.popup-content');
-    const scrollPositions=[...content.querySelectorAll('[data-scroll-key]')].map(element=>[element,element.scrollTop,element.scrollLeft]);
-    const restoreScroll=()=>{for(const [element,top,left] of scrollPositions)if(element.isConnected){element.scrollTop=top;element.scrollLeft=left;}};
-    if(standalone){
-        body.append(content);dialog.append(body);document.body.append(dialog);
-    }
-    const viewport=window.visualViewport;
-    const fitConfirm=()=>{if(!standalone)return;for(const [name,value] of Object.entries({left:viewport?.offsetLeft||0,top:viewport?.offsetTop||0,width:viewport?.width||innerWidth,height:viewport?.height||innerHeight}))dialog.style.setProperty('--miao-confirm-'+name,value+'px');};
-    fitConfirm();if(standalone){viewport?.addEventListener('resize',fitConfirm);viewport?.addEventListener('scroll',fitConfirm);window.addEventListener('resize',fitConfirm);}
-    const layer=el('div',undefined,'miao-confirmation-layer'),card=el('section',undefined,'popup miao-confirmation-card');
-    card.setAttribute('role','alertdialog');card.setAttribute('aria-modal','true');
-    const heading=el('h3',title);heading.id='miao-confirmation-title';card.setAttribute('aria-labelledby',heading.id);card.append(heading);
-    const message=el('div',undefined,'miao-confirmation-message');message.id='miao-confirmation-message';
-    if(typeof question==='string')message.textContent=question;else message.append(question);
-    card.setAttribute('aria-describedby',message.id);card.append(message);
-    const actions=el('div',undefined,'miao-confirmation-actions'),cancel=el('button','取消','miao-button'),confirm=el('button',confirmLabel,'miao-button miao-danger');
-    cancel.type=confirm.type='button';cancel.dataset.action='cancel';confirm.dataset.action='confirm';actions.append(cancel,confirm);card.append(actions);layer.append(card);
-    const previousFocus=document.activeElement,wasInert=content.inert;content.inert=true;dialog.dataset.miaoConfirming='true';body.append(layer);
-    return new Promise((resolve,reject)=>{
-        let done=false;
-        const finish=(result,error)=>{
-            if(done)return;done=true;pendingSettingsConfirm=null;
-            dialog.removeEventListener('keydown',onKey,true);dialog.removeEventListener('cancel',onCancel,true);dialog.removeEventListener('close',onClose);
-            layer.remove();content.inert=wasInert;delete dialog.dataset.miaoConfirming;
-            if(standalone)dialog.remove();
-            viewport?.removeEventListener('resize',fitConfirm);viewport?.removeEventListener('scroll',fitConfirm);window.removeEventListener('resize',fitConfirm);
-            const focus=previousFocus?.isConnected&&!previousFocus.disabled?previousFocus:settingsHost?.querySelector('.miao-drawer-close');focus?.focus({preventScroll:true});restoreScroll();if(error)reject(error);else resolve(result);
-        };
-        const onKey=event=>{
-            if(['Escape','Tab','Enter',' '].includes(event.key)){event.preventDefault();event.stopImmediatePropagation();}
-            if(event.key==='Escape')finish(false);
-            else if(event.key==='Tab')(document.activeElement===cancel?confirm:cancel).focus();
-            else if(event.key==='Enter'||event.key===' ')finish(document.activeElement===confirm);
-        };
-        const onCancel=event=>{event.preventDefault();event.stopImmediatePropagation();finish(false);},onClose=()=>finish(false);
-        pendingSettingsConfirm=finish;bindButtonPress(cancel,()=>finish(false));bindButtonPress(confirm,()=>finish(true));
-        dialog.addEventListener('keydown',onKey,true);dialog.addEventListener('cancel',onCancel,true);dialog.addEventListener('close',onClose);cancel.focus({preventScroll:true});restoreScroll();
-    });
-}
+const translatePrompt=createPromptTranslator({getHeaders:()=>ctx().getRequestHeaders()});
+const {showPopup,errorPopup,guard,confirmSettings,openImage,showPrompt,dismissConfirm,hasPendingConfirm}=createModals({
+    settings,isTT,save,copyText,callGenericPopup,POPUP_TYPE,notices,translatePrompt,
+    imageRecord,bindImage,deleteImages,
+    getSettingsHost:()=>settingsHost,getSettingsPopup:()=>settingsPopup,openSettings,
+});
 const generationError=error=>notices.error(summarizeError(error).brief,errorTitle(error,'生图失败'),{escapeHtml:true,timeOut:9000,onclick:()=>{void errorPopup(error,{detail:true});}});
+
 function reasoningFormat(){const r=ctx().powerUserSettings?.reasoning||{};return {prefix:ctx().substituteParams?.(r.prefix||'')??r.prefix,suffix:ctx().substituteParams?.(r.suffix||'')??r.suffix};}
-function blocks(message,swipe=message.swipe_id??0) {
+function blocks(message,swipe=message.swipe_id??0){
     const text=(message.swipe_id??0)===swipe?message.mes:message.swipes?.[swipe];
     if(typeof text!=='string')return [];
     const main=parseBodyBlocks(text,settings.pattern,reasoningFormat());
     return [...main,...secondaryBlocks(message,swipe,text,main.length)];
 }
-function identity(message,block) { return `${message.swipe_id??0}:${blockSlot(block)}`; }
-function state(message,key,availableBlocks) {
+function identity(message,block){return `${message.swipe_id??0}:${blockSlot(block)}`;}
+function state(message,key,availableBlocks){
     const at=key.indexOf(':'),swipe=Number(key.slice(0,at)),slot=key.slice(at+1),prompt=promptIdentity(slot.replace(/^(?:body:)?\d+:/,''));
     if(slot.startsWith('secondary:'))return readSwipeImage(message,swipe,slot);
     const all=(availableBlocks??blocks(message,swipe)).filter(b=>!b.secondary),unique=all.filter(b=>promptIdentity(b.prompt)===prompt).length===1;
     const block=all.find(b=>blockSlot(b)===slot);
     return readSwipeImage(message,swipe,slot,unique,block?`${block.index}:${block.prompt}`:undefined);
 }
-function currentChat() { return String(ctx().getCurrentChatId()); }
+function currentChat(){return String(ctx().getCurrentChatId());}
 const roleKey='miao_nai_image_role_bindings';
 const captureSettings=()=>({start:settings.startTag,end:settings.endTag});
 function roleBindingSnapshot(){
@@ -384,9 +316,9 @@ function startGeneration(message,block,{automatic=false,egg=false,requiresFinalE
     if(waiting)notices.info('已加入生图队列','喵喵文生图');
     const run=async()=>{
         let target=taskTarget(task);if((automatic&&!settings.enabled)||!target)return;
-        if(automatic && !canAutoGenerate(ctx().chat,target.message,settings.mode,streamActive))return;
+        if(automatic&&!canAutoGenerate(ctx().chat,target.message,settings.mode,streamActive))return;
         const folder=storage.root;
-        task.status='正在生图'; renderAll();
+        task.status='正在生图';renderAll();
         const data=await submitImage(request,task,{
             canContinue:()=>{
                 const target=taskTarget(task);
@@ -396,11 +328,9 @@ function startGeneration(message,block,{automatic=false,egg=false,requiresFinalE
         });
         const url=await saveGeneratedImage(data,folder,`miao-${Date.now()}-${randomId()}`);
         if(rememberImage(settings.imageArchive,url,storage.context,location.href))save();
-        // Switching swipes does not invalidate an image already being generated.
-        target=taskTarget(task,true);if(!target) { notices.info('图片已保存，但原消息已删除或修改：'+url); return; }
+        target=taskTarget(task,true);if(!target){notices.info('图片已保存，但原消息已删除或修改：'+url);return;}
         const targetSlot=blockSlot(target.block),record=state(target.message,`${task.swipe}:${targetSlot}`);
         writeSwipeImage(target.message,task.swipe,targetSlot,appendImageVersion(record,{url,request,tagPrompt:block.prompt,profileId,profileName,archive:storage.context,created:Date.now()}));
-        // Show the result before waiting for ST's chat-save request.
         if(running.get(taskId)===task)running.delete(taskId);renderAll();
         if(record&&task.toolsEpoch===chatImageCards.toolsEpoch()&&(target.message.swipe_id??0)===task.swipe){
             const root=document.querySelector(`#chat .mes[mesid="${ctx().chat.indexOf(target.message)}"] .mes_text`);
@@ -430,8 +360,7 @@ let savingSecondarySettings=false;
 async function saveSecondarySettings(source,values,library){
     if(savingSecondarySettings)throw Error('副API 设置正在保存');
     savingSecondarySettings=true;
-    const previous=settings.tagSource,previousConnection=settings.secondaryTagAPI;
-    const previousLibrary=settings.secondaryTagPresets;
+    const previous=settings.tagSource,previousConnection=settings.secondaryTagAPI,previousLibrary=settings.secondaryTagPresets;
     let restoreKey;
     try{
         if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');
@@ -465,22 +394,17 @@ async function saveDrawingRules(values){
     secondaryGeneration.cancel();
 }
 function resolvedTheme(){return 'host';}
-function applyTheme() {
-    document.querySelectorAll('.miao-settings,.miao-image-card').forEach(n=>n.dataset.theme=resolvedTheme());
-}
+function applyTheme(){document.querySelectorAll('.miao-settings,.miao-image-card').forEach(n=>n.dataset.theme=resolvedTheme());}
 async function testImage() {
     try{
-    const request=buildRequest(settings.profiles[settings.active],'1girl, adult woman, white dress, flower garden, sunlight');
-    request.vibes=selectVibes(settings.profiles[settings.active],settings.vibeLibrary);
-    const folder=validateFolder(settings.folder),scope={...generationOptions(settings)};
-    const url=await enqueue(async()=>{
-        const data=await submitImage(request,scope);
-        return saveGeneratedImage(data,folder,`test-${Date.now()}-${randomId()}`);
-    });
-    await openImage(url);
+        const request=buildRequest(settings.profiles[settings.active],'1girl, adult woman, white dress, flower garden, sunlight');
+        request.vibes=selectVibes(settings.profiles[settings.active],settings.vibeLibrary);
+        const folder=validateFolder(settings.folder),scope={...generationOptions(settings)};
+        const url=await enqueue(async()=>saveGeneratedImage(await submitImage(request,scope),folder,`test-${Date.now()}-${randomId()}`));
+        await openImage(url);
     }catch(error){generationError(error);}
 }
-function saveCapture(start,end) {
+function saveCapture(start,end){
     const pattern=delimiterPattern(start,end);settings.startTag=start;settings.endTag=end;settings.pattern=pattern;save();renderAll();notices.success('捕捉标签已保存');
 }
 async function downloadImage(url,name) {
@@ -498,7 +422,6 @@ async function saveFile(blob,name){
     return downloadBrowserBlob(blob,name);
 }
 async function exportPromptFile(profile){
-    // Snapshot before reading the image so edits during export cannot mix two configurations.
     const bundle=Array.isArray(profile),snapshots=structuredClone(bundle?profile:[profile]),items=[];
     if(!snapshots.length||snapshots.length>100)throw Error('配置包需包含 1～100 个串');
     for(const snapshot of snapshots){const preview=await exportPreview(snapshot.preview?.url);items.push(promptFileData(snapshot,preview));}
@@ -509,14 +432,8 @@ async function exportPromptFile(profile){
 function prepareFileDownload(blob,name){
     const ios=isTT()&&(window.__TAURITAVERN_HOST__?.platform==='ios'||/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
     if(!ios)return saveFile(blob,name);
-    const file=new File([blob],name,{type:blob.type}),result={name,save:()=>saveFile(file,name),copy:async()=>{
-        if(typeof hostUtils.copyText==='function')await hostUtils.copyText(name);else await navigator.clipboard.writeText(name);
-        notices.success('文件名已复制');
-    }};
-    // Start Web Share from the prepared file's button to retain the required user gesture.
-    try{if(typeof navigator.share==='function'&&navigator.canShare?.({files:[file]}))result.share=async()=>{
-        try{await navigator.share({files:[file],title:name});}catch(error){if(error.name!=='AbortError')throw error;}
-    };}catch{}
+    const file=new File([blob],name,{type:blob.type}),result={name,save:()=>saveFile(file,name),copy:async()=>{await copyText(name);notices.success('文件名已复制');}};
+    try{if(typeof navigator.share==='function'&&navigator.canShare?.({files:[file]}))result.share=async()=>{try{await navigator.share({files:[file],title:name});}catch(error){if(error.name!=='AbortError')throw error;}};}catch{}
     return result;
 }
 async function downloadImages(images){
@@ -532,115 +449,7 @@ function imageRecord(url){
     for(const message of ctx().chat)for(const {record} of swipeImageRecords(message))for(const version of imageVersions(record))if(path(version.url)===path(url))return version;
     for(const profile of settings.profiles)if(profile.preview?.url&&path(profile.preview.url)===path(url))return {profileName:profile.name,...profile.preview};
 }
-async function showImageParameters(item,image,parent){
-    const box=el('section',undefined,'miao-image-parameters'),header=el('header',undefined,'miao-parameter-header'),copy=el('button','复制参数','miao-button');
-    copy.type='button';copy.disabled=true;header.append(el('h3','图片参数'),copy);
-    const status=el('p','正在读取原图…','miao-muted'),scroll=el('div',undefined,'miao-parameter-scroll');scroll.tabIndex=0;scroll.setAttribute('aria-label','图片参数内容');box.append(header,status,scroll);
-    const popup=showPanelPage(box,{parent,kind:'parameters',closeLabel:'返回图片'});
-    let complete;
-    bindButtonPress(copy,async()=>{try{await navigator.clipboard.writeText(complete);status.textContent='已复制';}catch{status.textContent='复制失败，可长按或选中提示词复制';}});
-    try{
-        const response=await checkedFetch('image-download',item.url),blob=await response.blob();
-        let metadata;try{metadata=await readGenerationMetadata(blob);}catch(error){metadata={error:error.message};}
-        if(!box.isConnected)return;
-        metadata.width??=image.naturalWidth;metadata.height??=image.naturalHeight;
-        const info=generationInfo(metadata,imageRecord(item.url)),p=info.parameters,grid=el('dl',undefined,'miao-parameter-grid');scroll.append(grid);
-        const value=(key,label,data)=>{if(data===undefined||data===null)return;const row=el('div'),output=el('dd',typeof data==='boolean'?(data?'开启':'关闭'):String(data));output.dataset.field=key;row.append(el('dt',label),output);grid.append(row);};
-        value('profile','配置',info.profileName);value('model','模型',info.model);if(info.width&&info.height)value('size','尺寸',`${info.width} × ${info.height}`);
-        for(const [key,label,data] of [['steps','步数',p.steps],['scale','Guidance',p.scale],['seed','种子',p.seed],['sampler','采样器',p.sampler],['schedule','噪声表',p.noise_schedule??p.scheduler],['cfg_rescale','CFG Rescale',p.cfg_rescale],['sm','SMEA',p.sm],['sm_dyn','SMEA Dyn',p.sm_dyn]])value(key,label,data);
-        const prompt=(label,text,key)=>{const section=el('section'),pre=el('pre',text??'未记录');pre.dataset.field=key;section.append(el('h4',label),pre);scroll.append(section);};
-        prompt('正面提示词',info.prompt,'prompt');prompt('负面提示词',info.negative,'negative');
-        info.characters.forEach((character,index)=>{prompt(`角色 ${index+1} · 正面`,character.positive,`character-${index}-positive`);if(character.negative)prompt(`角色 ${index+1} · 负面`,character.negative,`character-${index}-negative`);if(character.centers)prompt(`角色 ${index+1} · 位置`,JSON.stringify(character.centers),`character-${index}-centers`);});
-        if(info.source)prompt('模型来源',info.source,'source');
-        const extra=el('details',undefined,'miao-parameter-extra');extra.append(el('summary','其他生成参数'));scroll.append(extra);
-        extra.addEventListener('toggle',()=>{if(!extra.open||extra.querySelector('pre'))return;const omit=new Set(['prompt','uc','negative_prompt','v4_prompt','v4_negative_prompt','model','width','height','steps','scale','seed','sampler','noise_schedule','scheduler']);extra.append(el('pre',JSON.stringify({parameters:Object.fromEntries(Object.entries(p).filter(([key])=>!omit.has(key))),metadata:info.metadata},null,2)));});
-        complete=JSON.stringify({profileId:info.profileId,profileName:info.profileName,model:info.modelId||info.model,source:info.source,width:info.width,height:info.height,prompt:info.prompt,uc:info.negative,...p},null,2);copy.disabled=false;
-        status.textContent=metadata.error?'原图元数据读取失败，已显示现有生成记录':!info.prompt&&!info.negative?'图片未包含可识别的提示词信息':'';
-    }catch(error){status.textContent='原图读取失败：'+error.message;}
-    finally{await popup;}
-}
-async function openImage(url,name,gallery,options={}) {
-    const view=el('div',undefined,'miao-image-viewer'),image=el('img');
-    const items=gallery?.length?[...gallery]:[{url,name:name||decodeURIComponent(new URL(url,location.href).pathname.split('/').at(-1))}];
-    let index=Math.max(0,items.findIndex(item=>options.selected?item===options.selected:item.url===url)),dispose=()=>{},close=()=>{},dialog,controlsVisible=false,deleting=false,regenerating=false;
-    view.append(image);image.dataset.initialFocus='true';view.dataset.gallery=String(!!gallery);
-    const setControls=visible=>{controlsVisible=visible;if(dialog)dialog.dataset.controlsVisible=String(visible);};
-    const actions=el('nav',undefined,'miao-viewer-actions'),parameters=el('button','图片参数','miao-button'),remove=el('button','删除图片','miao-button miao-danger'),regenerate=el('button','重新生成','miao-button');
-    actions.setAttribute('aria-label','图片操作');parameters.type=remove.type='button';actions.append(parameters,remove);view.append(actions);
-    if(options.regenerate){regenerate.type='button';actions.prepend(regenerate);}
-    const navigation=el('nav',undefined,'miao-gallery-navigation');navigation.setAttribute('aria-label',options.navigationLabel||'图库浏览');
-    const previous=el('button','‹','miao-button'),next=el('button','›','miao-button'),position=el('span');
-    previous.type=next.type='button';previous.setAttribute('aria-label','上一张');next.setAttribute('aria-label','下一张');position.setAttribute('aria-live','polite');
-    navigation.append(previous,position,next);if(gallery?.length>1)view.append(navigation);
-    const change=step=>{const target=index+step;if(deleting||regenerating||target<0||target>=items.length)return;index=target;paint();};
-    const updateButtons=()=>{
-        const busy=deleting||regenerating;
-        parameters.disabled=regenerate.disabled=busy;regenerate.textContent=regenerating?'生成中…':'重新生成';
-        previous.disabled=busy||index===0;next.disabled=busy||index===items.length-1;
-        navigation.hidden=items.length<2;
-        try{imageArchiveLocation(items[index].url,location.href);remove.disabled=busy;}catch{remove.disabled=true;}
-    };
-    const paint=()=>{
-        dispose();image.alt=items[index].name||'图片预览';bindImage(image,items[index].url);
-        position.textContent=`${index+1} / ${items.length}`;updateButtons();
-        dispose=bindImageZoom(view,image,{onTap:()=>setControls(!controlsVisible),onPrevious:()=>change(-1),onNext:()=>change(1)});
-    };
-    bindButtonPress(previous,()=>change(-1));bindButtonPress(next,()=>change(1));paint();
-    bindButtonPress(parameters,guard(()=>{if(!deleting&&!regenerating)return showImageParameters(items[index],image,dialog);}));
-    bindButtonPress(regenerate,guard(async()=>{
-        if(deleting||regenerating||!options.regenerate)return;
-        regenerating=true;updateButtons();
-        try{await options.regenerate(items[index]);}
-        finally{regenerating=false;if(view.isConnected)paint();}
-    }));
-    bindButtonPress(remove,guard(async()=>{
-        if(deleting||regenerating)return;deleting=true;updateButtons();
-        try{
-            const item=items[index],file=imageArchiveLocation(item.url,window.location.href);
-            if(!await deleteImages(file.folder,[file.name],{parent:dialog}))return;
-            if(!view.isConnected)return;
-            items.splice(items.indexOf(item),1);if(!items.length){close();return;}index=Math.min(index,items.length-1);paint();
-        }finally{
-            deleting=false;if(view.isConnected)updateButtons();
-        }
-    }));
-    view.addEventListener('keydown',event=>{if(event.key==='Tab')setControls(true);});
-    try{await showPopup(view,POPUP_TYPE.TEXT,'',{wide:true,onOpen:popup=>{
-        dialog=popup.dlg;dialog.classList.add('miao-image-viewer-dialog');setControls(false);
-        const closeButton=dialog.querySelector('.miao-page-controls button');if(closeButton)closeButton.textContent='×';
-        close=()=>{if(popup.completeAffirmative)popup.completeAffirmative();else popup.dlg.close();};
-    }});}finally{dispose();}
-}
-async function queueStatus() {
-    const url=validateQueueURL(settings.queueUrl);
-    return requestQueue(url+'/ping');
-}
-const translatePrompt=createPromptTranslator({getHeaders:()=>ctx().getRequestHeaders()});
-async function showPrompt(prompt,vibes=[],profileName='',pending=false,vibeEnabled=true,onEdit,selectionNote=''){
-    const view=el('section',undefined,'miao-prompt-view'),original=el('pre',prompt);view.append(el('h3','绘图提示词'),original);let popup;
-    const metadata=el('div',undefined,'miao-prompt-metadata');if(selectionNote)metadata.append(el('span',selectionNote),el('span','Vibe 随实际选中的配置确定'));else metadata.append(el('span',(pending?'当前配置：':'配置：')+(profileName||'未记录')),el('span',(pending?'Vibe 候选：':'Vibe：')+(pending&&!vibeEnabled?'已关闭':vibes.length?vibes.map(v=>v.name||v.id).join('、'):pending?'未选择':'未使用')));view.append(metadata);
-    const actions=el('div',undefined,'miao-translation-actions'),buttons=new Map();
-    const providers=[['google','Google 翻译'],['bing','Microsoft 翻译']];
-    for(const [provider,label] of providers){const button=el('button',label,'miao-button');button.type='button';button.dataset.translationProvider=provider;button.onclick=()=>runTranslation(provider);buttons.set(provider,button);actions.append(button);}
-    const note=el('p','','miao-muted');note.setAttribute('role','status');note.hidden=true;
-    const fallback=el('a','在 Google 翻译中打开');fallback.href='https://translate.google.com/?'+new URLSearchParams({sl:'auto',tl:'zh-CN',text:prompt,op:'translate'});fallback.target='_blank';fallback.rel='noopener noreferrer';fallback.hidden=true;
-    const translated=el('pre');translated.hidden=true;translated.setAttribute('aria-live','polite');
-    const runTranslation=async(provider)=>{const button=buttons.get(provider);if(button.disabled)return;for(const item of buttons.values())item.disabled=true;button.textContent='翻译中…';note.textContent='';note.hidden=fallback.hidden=translated.hidden=true;let failed=false;try{
-        const result=await translatePrompt(prompt,(index,total)=>{button.textContent=total>1?`翻译中 ${index}/${total}`:'翻译中…';},{provider});
-        translated.textContent=result;translated.hidden=false;
-        note.textContent=providers.find(([name])=>name===provider)[1];note.hidden=false;
-    }catch(error){failed=true;note.textContent=['TimeoutError','AbortError'].includes(error.name)?'翻译超时，请重试':error instanceof TypeError?'翻译连接失败，请重试':String(error.message||error);note.hidden=false;fallback.hidden=provider!=='google';
-    }finally{for(const [name,label] of providers){const item=buttons.get(name);item.disabled=false;item.textContent=failed&&name===provider?'重试 '+label:label;}}};
-    if(onEdit){
-        const saveLabel=pending&&settings.mode==='manual'?'保存提示词':'保存并生成新图';
-        const edit=el('button','编辑提示词','miao-button'),editor=el('div',undefined,'miao-tag-editor'),input=el('textarea'),controls=el('div',undefined,'miao-actions'),commit=el('button',saveLabel,'miao-button'),cancel=el('button','取消编辑','miao-button'),error=el('p','','miao-muted');
-        edit.type=commit.type=cancel.type='button';input.value=prompt;input.setAttribute('aria-label','编辑本次 tag 提示词');error.setAttribute('role','alert');editor.hidden=true;controls.append(commit,cancel);editor.append(input,controls,error);view.append(edit,editor);
-        edit.onclick=()=>{editor.hidden=false;original.hidden=edit.hidden=actions.hidden=true;input.focus({preventScroll:true});};
-        cancel.onclick=()=>{editor.hidden=true;original.hidden=edit.hidden=actions.hidden=false;error.textContent='';};
-        commit.onclick=async()=>{if(commit.disabled)return;commit.disabled=cancel.disabled=true;error.textContent='';try{await onEdit(input.value);if(popup?.completeAffirmative)popup.completeAffirmative();else popup?.dlg.close();}catch(cause){error.textContent=String(cause.message||cause);}finally{commit.disabled=cancel.disabled=false;}};
-    }
-    view.append(actions,note,fallback,translated);await showPopup(view,POPUP_TYPE.TEXT,'',{wide:true,onOpen:value=>{popup=value;popup.dlg.classList.add('miao-content-dialog');}});
-}
+async function queueStatus(){return requestQueue(validateQueueURL(settings.queueUrl)+'/ping');}
 async function importVibeFiles(files){
     const items=await readVibeFiles(files);
     const result=await direct.import({data:{vibes:items}});
@@ -651,11 +460,7 @@ async function exportVibeFiles(ids){
     const {blob,name}=await createVibePackage(await direct.export(ids));
     return prepareFileDownload(blob,name);
 }
-function changeFolder(value) {
-    settings.folder=validateFolder(value);
-    if(!settings.folders.includes(settings.folder))settings.folders.push(settings.folder);
-    save();
-}
+function changeFolder(value){settings.folder=validateFolder(value);if(!settings.folders.includes(settings.folder))settings.folders.push(settings.folder);save();}
 function sceneFromImage(url){
     for(const message of ctx().chat)for(const {slot,record} of swipeImageRecords(message))for(const version of imageVersions(record))if(version.url&&localImagePath(version.url)===localImagePath(url))return version.tagPrompt??slot.replace(/^(?:(?:body|secondary):)?\d+:/,'');
     return '';
@@ -673,9 +478,7 @@ async function saveFavorite(draft,files=[]){
     for(const file of files){
         let url=favoriteUploads.get(file);
         if(!url){
-            // Decode before storing so a corrupt upload cannot become a saved example.
-            const image=await decodeImage(file);
-            image.close?.();
+            const image=await decodeImage(file);image.close?.();
             const extension={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[file.type];
             const data=await blobBase64(file);url=await inStage('image-save',()=>saveBase64AsFile(data,FAVORITE_FOLDER,`favorite-${Date.now()}-${randomId()}`,extension));
             favoriteUploads.set(file,url);
@@ -704,13 +507,11 @@ async function generateFavorite(item,profileId){
         return url;
     });
 }
-async function imageAPI(endpoint,body) {
-    const res=await checkedFetch(endpoint==='delete'?'image-delete':'image-list','/api/images/'+endpoint,{method:'POST',headers:ctx().getRequestHeaders(),body:JSON.stringify(body)},{fetchImpl:hostFetch});
-    return res;
+async function imageAPI(endpoint,body){
+    return checkedFetch(endpoint==='delete'?'image-delete':'image-list','/api/images/'+endpoint,{method:'POST',headers:ctx().getRequestHeaders(),body:JSON.stringify(body)},{fetchImpl:hostFetch});
 }
-async function listImages(folder) {
-    folder=validateArchivePath(folder);
-    indexChatImages();
+async function listImages(folder){
+    folder=validateArchivePath(folder);indexChatImages();
     const names=folder.includes('/')?[]:await (await imageAPI('list',{folder,sortField:'date',sortOrder:'desc'})).json();
     const images=names.filter(name=>typeof name==='string'&&imageDay(name)).map(name=>({folder,name,day:imageDay(name),url:archiveImageURL(folder,name)}));
     for(const item of Object.values(settings.imageArchive))if(item.folder.includes('/')&&(item.folder===folder||item.folder.startsWith(folder+'/'))&&imageDay(item.name))images.push({...item,day:imageDay(item.name),url:archiveImageURL(item.folder,item.name)});
@@ -747,14 +548,14 @@ async function deleteImages(folder,names,{parent,preserveSamples=false,days}={})
     question.append(previews);
     if(!await confirmSettings(question,'删除图片',{parent}))return false;
     const removed=[];let failure;
-    for(const name of names) {
+    for(const name of names){
         if(protectedImage(allowed.get(name)))continue;
-        try {await imageAPI('delete',{path:`user/images/${allowed.get(name).folder}/${name}`});removed.push(name);}
+        try{await imageAPI('delete',{path:`user/images/${allowed.get(name).folder}/${name}`});removed.push(name);}
         catch(error){failure=error;break;}
     }
     const paths=removed.map(name=>`user/images/${allowed.get(name).folder}/${name}`);let changed=false;
     for(const name of removed)delete settings.imageArchive[archiveImageURL(allowed.get(name).folder,name)];if(removed.length)save();
-    for(const message of ctx().chat)for(const {swipe,slot,record} of swipeImageRecords(message)) {
+    for(const message of ctx().chat)for(const {swipe,slot,record} of swipeImageRecords(message)){
         if(markImageVersionsDeleted(record,paths)){changed=true;writeSwipeImage(message,swipe,slot,record);}
     }
     for(const p of settings.profiles)if(p.preview?.url){try{const loc=imageArchiveLocation(p.preview.url,location.href);if(paths.includes(`user/images/${loc.folder}/${loc.name}`)){delete p.preview;save();settingsHost?.dispatchEvent(new Event('miao-profile-previews'));}}catch{}}
@@ -763,7 +564,7 @@ async function deleteImages(folder,names,{parent,preserveSamples=false,days}={})
         try{
             const caches=await imagePresentation.legacyCachePaths(allowed.get(name).url);
             await Promise.allSettled(caches.map(path=>imageAPI('delete',{path})));
-        }catch{/* Legacy cache cleanup is best effort after the original has been deleted. */}
+        }catch{}
     }
     if(removed.length)notices.success(`已清理 ${removed.length} 张图片`);
     if(failure)throw failure;
@@ -787,14 +588,10 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
         },
         onChange:async reason=>{
             if(reason===true&&!settings.installed)void guard(installDefaults)();
-            if(reason!=='favorites'){
-                autoSession=null;
-                secondaryGeneration.cancelIfStale();
-                refreshFloating();
-            }
+            if(reason!=='favorites'){autoSession=null;secondaryGeneration.cancelIfStale();refreshFloating();}
             renderAll();
         },
-        saveKey:async(input,{notify=true}={})=>{await saveCurrentKey({input,vault:directVault,settings,writeServerKey:key=>writeSecret(SECRET_KEYS.NOVEL,key),fingerprint:fingerprintKey,save});if(notify)notices.success(settings.rememberDirectKey?'NAI Key 已保存到酒馆和当前设备，刷新后可继续使用':'NAI Key 已保存，直连 Key 仅在当前页面暂存');},
+        saveKey:async(input,{notify=true}={})=>{await saveCurrentKey({input,vault:directVault,settings,writeServerKey:key=>writeSecret(SECRET_KEYS.NOVEL,key),fingerprint:fingerprintKey,save});if(notify)notices.success(settings.rememberDirectKey?'NAI Key 已保存到酒馆和当前设备，刷新后可继续使用':'NAI Key 已保存，直连 Key 已暂存于当前页面');},
         saveCustomConnection:async(values,{notify=true}={})=>{if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');await saveCustomConnection({settings,vault:customVault,...values,fingerprint:fingerprintKey,save});if(notify)notices.success('自定义连接已保存');},
         saveSecondarySettings,listSecondaryModels,saveDrawingRules,listDrawingWorlds,saveCustomDrawingWorld,readWorldOptions,saveWorldOptions,readWorldMacroSettings,saveWorldMacroSettings,readRoleBindings:roleBindingSnapshot,saveRoleBindings,testImage,installDefaults,installWorld,installRegex,listImages,deleteImages,cleanOldImages,changeFolder,saveCapture,queueStatus,openImage,downloadImages,bindImage,
         secondaryKeyAvailable:()=>settings.secondaryTagAPI?.url?secondaryVault(settings.secondaryTagAPI.url).get().then(Boolean):false,
@@ -804,25 +601,28 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
         chooseFloatingIcon:selected=>showFloatingIconPicker({parent:settingsPopup.dlg,selected}),
         checkUpdate:force=>updater.check(force),installUpdate:async()=>{await persistSettings();return updater.install();},refreshPage:()=>location.reload(),
         listVibes:()=>direct.list(),importVibeFiles,exportVibeFiles,
-        directKeyStatus:async()=>{const vault=activeVault(),hash=connectionSnapshot(settings).keyHash,status=await vault.status(),key=await vault.get();return {...status,ready:Boolean(key&&hash&&await fingerprintKey(key)===hash),serverSaved:settings.naiConnection!=='custom'&&!!settings.keyHash};},clearDirectKey:async()=>{const custom=settings.naiConnection==='custom';await activeVault().clear();if(custom){settings.customKeyHash='';settings.connectionRevision++;save();}},
-        closeSettings:()=>{if(pendingSettingsConfirm){pendingSettingsConfirm(false);return;}return settingsPopup?.completeAffirmative?settingsPopup.completeAffirmative():settingsPopup?.dlg.close();},
+        directKeyStatus:async()=>{const vault=activeVault(),hash=connectionSnapshot(settings).keyHash,status=await vault.status(),key=await vault.get();return {...status,ready:Boolean(key&&hash&&await fingerprintKey(key)===hash),serverSaved:settings.naiConnection!=='custom'&&!!settings.keyHash};},
+        clearDirectKey:async()=>{const custom=settings.naiConnection==='custom';await activeVault().clear();if(custom){settings.customKeyHash='';settings.connectionRevision++;save();}},
+        closeSettings:()=>{if(hasPendingConfirm()){dismissConfirm();return;}return settingsPopup?.completeAffirmative?settingsPopup.completeAffirmative():settingsPopup?.dlg.close();},
         setRememberDirectKey:async value=>{const custom=settings.naiConnection==='custom';await activeVault().remember(value);settings[custom?'rememberCustomKey':'rememberDirectKey']=value;save();},
         encodeVibe:async body=>{
             const connection=connectionSnapshot(settings),keyHash=connection.keyHash,cloudQueue=settings.cloudQueue,url=settings.queueUrl,snapshot=structuredClone(body),valid=()=>{if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');assertConnection(settings,connection);return true;};
             return enqueue(async()=>{
                 const prepared=await prepareGeneration(()=>direct.prepareEncode(snapshot,{expectedKeyHash:keyHash,connection}),{canContinue:valid});
                 if(prepared.cached)return prepared.value;
-                const generate=async controls=>{await waitForGeneration({canContinue:valid});return sendPrepared(prepared,{...controls,canContinue:valid,timeoutMs:180000});};
-                return cloudQueue?runWithQueue({url,keyHash,requestJSON:requestQueue,generationTimeoutMs:180000,generate,canContinue:valid}):generate();
+                const generateFn=async controls=>{await waitForGeneration({canContinue:valid});return sendPrepared(prepared,{...controls,canContinue:valid,timeoutMs:180000});};
+                return cloudQueue?runWithQueue({url,keyHash,requestJSON:requestQueue,generationTimeoutMs:180000,generate:generateFn,canContinue:valid}):generateFn();
             });
-        },renameVibe:body=>direct.rename(body),
-        deleteVibe:async id=>{if(!await confirmSettings('删除这个 Vibe？所有配置中的引用也会移除。','删除 Vibe'))return false;await direct.delete(id);for(const p of settings.profiles)p.vibes=(p.vibes||[]).filter(v=>v.id!==id);save();return true;}});
+        },
+        renameVibe:body=>direct.rename(body),
+        deleteVibe:async id=>{if(!await confirmSettings('删除这个 Vibe？所有配置中的引用也会移除。','删除 Vibe'))return false;await direct.delete(id);for(const p of settings.profiles)p.vibes=(p.vibes||[]).filter(v=>v.id!==id);save();return true;},
+    });
     settingsHost=panel;
-    try{await showPopup(panel,POPUP_TYPE.TEXT,'',{wide:true,okButton:'完成',onClosing:()=>{if(pendingSettingsConfirm){pendingSettingsConfirm(false);return false;}return true;},onOpen:popup=>{
+    try{await showPopup(panel,POPUP_TYPE.TEXT,'',{wide:true,okButton:'完成',onClosing:()=>{if(hasPendingConfirm()){dismissConfirm();return false;}return true;},onOpen:popup=>{
         settingsPopup=popup;popup.dlg.classList.add('miao-settings-dialog');
         if(initialPage)showPanelPage(initialPage.content,{...initialPage.options,parent:popup.dlg}).finally(()=>{if(popup.completeAffirmative)popup.completeAffirmative();else popup.dlg.close();}).catch(errorPopup);
     }});}
-    finally{pendingSettingsConfirm?.(false);settingsHost=null;settingsPopup=null;}
+    finally{dismissConfirm();settingsHost=null;settingsPopup=null;}
 }
 function mountMenu() {
     document.getElementById('miao-nai-settings')?.remove();
@@ -832,45 +632,43 @@ function mountMenu() {
     icon.append(interfaceIcon('cat'));
     item.append(icon,el('span','喵喵文生图'));item.addEventListener('click',guard(openSettings));
     item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();guard(openSettings)();}});
-    const menu=document.getElementById('extensionsMenu');if(menu)menu.append(item);
+    document.getElementById('extensionsMenu')?.append(item);
 }
 function refreshFloating(){
     floatingDispose();floatingDispose=createFloatingEntry({settings,save,open:guard(openSettings),
         extractVisibleTags:manualSecondaryGeneration(settings)?guard(extractVisibleReplyTags):undefined,reroll:guard(()=>{
-        if(settings.mode==='manual')return;
-        if(streamActive&&generationChat===currentChat()){notices.info('请等待本次回复输出完成');return;}
-        const message=latestImageMessage(ctx().chat),tags=message?blocks(message):[];
-        if(!tags.length){notices.info('最新楼层没有可生成的 tag');return;}
-        for(const block of tags)generate(message,block);
-    }),icon:document.querySelector('#miao-nai-menu .extensionsMenuExtensionButton')?.innerHTML||'喵'});
+            if(settings.mode==='manual')return;
+            if(streamActive&&generationChat===currentChat()){notices.info('请等待本次回复输出完成');return;}
+            const message=latestImageMessage(ctx().chat),tags=message?blocks(message):[];
+            if(!tags.length){notices.info('最新楼层没有可生成的 tag');return;}
+            for(const block of tags)generate(message,block);
+        }),icon:interfaceIcon('cat')});
 }
 async function extractVisibleReplyTags(){
     if(!settings.enabled||!manualSecondaryGeneration(settings))return;
     const host=ctx(),viewport=window.visualViewport;
     const message=visibleAssistantMessage(host.chat,document.getElementById('chat'),viewport?.offsetTop??0,viewport?.height??window.innerHeight);
     if(!message){notices.info('请滚动到要生成绘图提示词的 AI 回复','喵喵文生图');return;}
-    const index=host.chat.indexOf(message),processor=host.streamingProcessor;
-    const text=message.mes?.trim();
+    const index=host.chat.indexOf(message),processor=host.streamingProcessor,text=message.mes?.trim();
     if(!text||text==='...'||(processor?.messageId===index&&processor.isFinished===false)||
         (message===latestImageMessage(host.chat)&&streamActive&&generationChat===currentChat())){
         notices.info('请等待本楼回复完成','喵喵文生图');return;
     }
     await secondaryGeneration.requestManual(message);
 }
-async function autoLatest() {
+async function autoLatest({implicitEgg=true}={}){
     const session=autoSession;
     if(secondaryEnabled(settings)||!settings.enabled||!session||session.chat!==currentChat())return;
     const message=latestImageMessage(ctx().chat),swipe=message?.swipe_id??0;
     if(!message||!canAutoGenerate(ctx().chat,message,settings.mode,generationChat===currentChat()))return;
-    const output=mainOutputOptions();
     const marker=await session.marker;
     if(autoSession!==session||session.chat!==currentChat()||latestImageMessage(ctx().chat)!==message||(message.swipe_id??0)!==swipe)return;
-    // Re-read live text after waiting for macros; never enqueue stale candidates.
+    const output=mainOutputOptions();
     const parsed=parseGenerationBody(message.mes,settings.pattern,reasoningFormat(),marker);
     const streaming=generationChat===currentChat();
     const eggEnabled=!!parsed.marked||output.egg&&(!streaming||settings.eggProfileEnabled);
     let ordinaryCount=0;
-    for(const {block,egg,requiresFinalEggTag} of generationCandidates(parsed,{streaming,eggEnabled,implicitEgg:output.egg&&settings.eggProfileEnabled})) {
+    for(const {block,egg,requiresFinalEggTag} of generationCandidates(parsed,{streaming,eggEnabled,implicitEgg:implicitEgg&&output.egg&&settings.eggProfileEnabled})){
         if(!egg&&ordinaryCount++>=output.count.max)continue;
         const id=generationIdentity(message,block);
         if(!session.existing.has(`${ctx().chat.indexOf(message)}:${identity(message,block)}`)&&!session.attempted.has(id)&&!state(message,identity(message,block)))generate(message,block,{automatic:true,egg:settings.eggProfileEnabled&&egg,requiresFinalEggTag});
@@ -886,13 +684,14 @@ async function refreshSecondaryMessage(message){
     const root=document.querySelector(`#chat .mes[mesid="${index}"] .mes_text`);
     if(root&&typeof host.messageFormatting==='function')root.innerHTML=host.messageFormatting(message.mes,message.name,false,false,index);
 }
-function scanStream() {
+function scanStream(){
     if(!settings.enabled||secondaryEnabled(settings)||settings.mode!=='stream'||!streamActive||generationChat!==currentChat())return;
-    autoLatest();
+    void autoLatest();
 }
-function scheduleRender(automatic=false) {
-    autoScheduled ||= automatic;
-    clearTimeout(timer);timer=setTimeout(()=>guard(()=>{const auto=autoScheduled;autoScheduled=false;renderAll();if(auto)autoLatest();})(),80);
+function clearStreamScan(){clearTimeout(streamScanTimer);streamScanTimer=null;}
+function scheduleRender(automatic=false){
+    autoScheduled||=automatic;
+    clearTimeout(timer);timer=setTimeout(()=>guard(()=>{const auto=autoScheduled;autoScheduled=false;renderAll();if(auto)void autoLatest();})(),80);
 }
 const submitImage=createImageSubmission({
     settings,isCurrentUser:()=>getCurrentUserHandle()===directUser,
@@ -953,26 +752,18 @@ async function init() {
     }else{
         try{
             const previous=settings.promptConfig,next=migrateExternalPromptSettings(previous);
-            if(next!==previous){
-                // Keep the migrated settings usable even if the host cannot persist them yet.
-                settings.promptConfig=next;
-                await persistSettings();
-            }
+            if(next!==previous){settings.promptConfig=next;await persistSettings();}
         }catch{notices.warning('提示词迁移或保存失败，可在资源页重试保存。','提示词');}
     }
-    try{await initializeLegacyWorlds();}
-    catch(error){legacyWorldCleanupError=error.message;}
+    try{await initializeLegacyWorlds();}catch(error){legacyWorldCleanupError=error.message;}
     mountMenu();refreshFloating();save();
     const previousLimit=settings.secondaryTagAPI?.maxTags;
-    if (Number.isInteger(previousLimit)&&previousLimit>0) {
-        const options=drawingOptions(settings.promptConfig);
-        const previousConnection=settings.secondaryTagAPI;
-        settings.secondaryTagAPI={...previousConnection};
-        delete settings.secondaryTagAPI.maxTags;
+    if(Number.isInteger(previousLimit)&&previousLimit>0){
+        const options=drawingOptions(settings.promptConfig),previousConnection=settings.secondaryTagAPI;
+        settings.secondaryTagAPI={...previousConnection};delete settings.secondaryTagAPI.maxTags;
         try{
-            if(previousLimit!==3&&options.count.text==='2~3'){
-                await savePromptConfig(withDrawingOptions(settings.promptConfig,{...options,count:`${Math.min(2,previousLimit)}~${previousLimit}`}));
-            }else await persistSettings();
+            if(previousLimit!==3&&options.count.text==='2~3')await savePromptConfig(withDrawingOptions(settings.promptConfig,{...options,count:`${Math.min(2,previousLimit)}~${previousLimit}`}));
+            else await persistSettings();
         }catch{settings.secondaryTagAPI=previousConnection;}
     }
     if(c.eventTypes.WORLD_INFO_ACTIVATED)c.eventSource.on(c.eventTypes.WORLD_INFO_ACTIVATED,secondaryGeneration.worldInfoActivated);
@@ -982,72 +773,80 @@ async function init() {
     for(const name of ['CHAT_LOADED','MORE_MESSAGES_LOADED','USER_MESSAGE_RENDERED','MESSAGE_RECEIVED','CHARACTER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED','MESSAGE_EDITED'])if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],(messageId,type)=>{
         if(name==='CHAT_LOADED'||name==='MORE_MESSAGES_LOADED')secondaryGeneration.rememberLoadedMessages();
         if(name==='MESSAGE_RECEIVED'||name==='CHARACTER_MESSAGE_RENDERED')secondaryGeneration.receiveReply(name,messageId,type);
-        // Final rendering and swipe navigation must release any stale stream lock.
-        if(name==='MESSAGE_SWIPED'||name==='CHARACTER_MESSAGE_RENDERED'&&Number(messageId)===ctx().chat.length-1){streamActive=false;generationChat=null;}
-        if(name==='CHARACTER_MESSAGE_RENDERED'&&Number(messageId)===ctx().chat.length-1){const session=autoSession;void autoLatest().finally(()=>{if(autoSession===session&&!generationChat)autoSession=null;});}
+        const latestIndex=ctx().chat.length-1,latestMessage=ctx().chat[latestIndex];
+        const stillStreaming=ctx().streamingProcessor?.messageId===latestIndex&&ctx().streamingProcessor?.isFinished===false;
+        const emptyPlaceholder=!latestMessage?.mes?.trim()||latestMessage.mes.trim()==='...';
+        if(name==='MESSAGE_SWIPED'||(name==='CHARACTER_MESSAGE_RENDERED'&&Number(messageId)===latestIndex&&!stillStreaming&&!emptyPlaceholder)){
+            streamActive=false;generationChat=null;
+        }
+        if(name==='CHARACTER_MESSAGE_RENDERED'&&Number(messageId)===latestIndex&&!stillStreaming&&!emptyPlaceholder){
+            const session=autoSession;
+            void autoLatest().finally(()=>{if(autoSession===session&&!generationChat)autoSession=null;});
+        }
         secondaryGeneration.cancelIfStale();
         scheduleRender(false);
     });
     if(c.eventTypes.MESSAGE_SWIPE_DELETED)c.eventSource.on(c.eventTypes.MESSAGE_SWIPE_DELETED,async({messageId,swipeId})=>{
-        const message=ctx().chat[messageId];if(!message)return;
-        for(const task of running.values())if(liveMessage(task.message,task)===message&&task.swipe>=swipeId)task.cancelled=true;
-        secondaryGeneration.cancelForSwipeDeletion(message,swipeId);
-        removeSecondarySwipe(message,Number(swipeId));
-        removeSwipeImages(message,swipeId);await ctx().saveChat();scheduleRender(false);
+        const message=ctx().chat[messageId],swipeIndex=Number(swipeId);if(!message)return;
+        for(const task of running.values())if(liveMessage(task.message,task)===message&&task.swipe>=swipeIndex)task.cancelled=true;
+        secondaryGeneration.cancelForSwipeDeletion(message,swipeIndex);
+        removeSecondarySwipe(message,swipeIndex);
+        removeSwipeImages(message,swipeIndex);await ctx().saveChat();scheduleRender(false);
     });
     c.eventSource.on(c.eventTypes.CHAT_CHANGED,()=>{
+        clearStreamScan();
         secondaryGeneration.rememberLoadedMessages();
         settingsHost?.dispatchEvent(new Event('miao-role-scope-changed'));
         streamActive=false;generationChat=null;autoSession=null;secondaryGeneration.chatChanged();
-        scheduleRender(false);setTimeout(()=>{
-            void guard(indexChatImages)();
-        },0);
+        scheduleRender(false);setTimeout(()=>{void guard(indexChatImages)();},0);
     });
     for(const name of ['CHAT_LOADED','MORE_MESSAGES_LOADED'])if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],()=>setTimeout(()=>guard(indexChatImages)(),0));
     c.eventSource.on(c.eventTypes.GENERATION_STARTED,(type,options,dryRun)=>{
-        // Quiet prompts and prompt previews do not render a chat reply and may
-        // never emit GENERATION_ENDED. They must not hide the last floor's cards.
         if(dryRun||type==='quiet'||type==='impersonate')return;
+        clearStreamScan();
         secondaryGeneration.generationStarted(type,options);
         streamActive=false;generationChat=currentChat();
         const mainAuto=settings.enabled&&settings.mode!=='manual'&&!secondaryEnabled(settings);
         autoSession=mainAuto?{
-            chat:generationChat,
-            attempted:new Set(),
-            marker:eggMarkerCache.read(),
+            chat:generationChat,attempted:new Set(),marker:eggMarkerCache.read(),
             existing:new Set(ctx().chat.flatMap((message,index)=>blocks(message).map(block=>`${index}:${identity(message,block)}`))),
         }:null;
     });
     c.eventSource.on(c.eventTypes.GENERATION_ENDED,()=>{
+        clearStreamScan();
         const same=generationChat===currentChat();streamActive=false;generationChat=null;
         secondaryGeneration.generationEnded();
-        renderAll();if(same)autoLatest();
+        renderAll();if(same)void autoLatest();
     });
     if(c.eventTypes.GENERATION_STOPPED)c.eventSource.on(c.eventTypes.GENERATION_STOPPED,()=>{
-        const same=generationChat===currentChat();streamActive=false;generationChat=null;
+        clearStreamScan();
+        const same=generationChat===currentChat(),mode=settings.mode;streamActive=false;generationChat=null;
         secondaryGeneration.generationStopped();
-        scheduleRender(false);if(same&&settings.eggProfileEnabled)void autoLatest();
+        scheduleRender(false);if(same&&mode==='stream'&&settings.eggProfileEnabled)void autoLatest({implicitEgg:false});
     });
     c.eventSource.on(c.eventTypes.STREAM_TOKEN_RECEIVED,()=>{
         if(generationChat===currentChat())streamActive=true;
         secondaryGeneration.tokenReceived();
-        setTimeout(()=>guard(()=>{scanStream();renderAll();})(),0);
+        if(!streamScanTimer)streamScanTimer=setTimeout(()=>{streamScanTimer=null;void guard(scanStream)();},160);
     });
     for(const event of ['SECRET_WRITTEN','SECRET_DELETED','SECRET_ROTATED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],key=>{if(key===SECRET_KEYS.NOVEL){settings.keyHash='';save();settingsHost?.dispatchEvent(new Event('miao-key-changed'));}});
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
     if(settings.enabled&&!settings.installed)await installDefaults();
-    indexChatImages();renderAll();autoLatest();
+    indexChatImages();renderAll();void autoLatest();
     resourceUpdater.check().catch(()=>{});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)resourceUpdater.check().catch(()=>{});});
     setInterval(()=>{if(!document.hidden)resourceUpdater.check().catch(()=>{});},900000);
-
-
-
 }
-jQuery(()=>{
-    const {eventSource,eventTypes}=ctx(),ready=eventTypes.APP_READY;
-    if(!ready)return guard(init)();
-    // The host can load extensions before it accepts settings writes.
-    const start=()=>{eventSource.removeListener(ready,start);void guard(init)();};
-    eventSource.on(ready,start);
-});
+
+(() => {
+    const {eventSource,eventTypes}=ctx(),ready=eventTypes?.APP_READY;
+    if(!ready){jQuery(()=>{void guard(init)();});return;}
+    let booted=false;
+    const boot=()=>{
+        if(booted)return;booted=true;
+        eventSource.removeListener?.(ready,boot);
+        jQuery(()=>{void guard(init)();});
+    };
+    eventSource.on(ready,boot);
+    if(ctx().isAppReady===true)boot();
+})();

@@ -309,13 +309,13 @@ long eyelashes
 red lips
 lipgloss
 colored eyelashes
-﻿
+
 红晕/血色相关
 blush
 light blush
 anime style blush
 nose blush
-﻿
+
 印记/瑕疵/纹路
 bruise on face
 facial mark
@@ -326,7 +326,7 @@ freckles
 whisker markings
 scar
 scar across eye
-﻿
+
 纹身
 stomach tattoo
 heart tattoo
@@ -426,7 +426,7 @@ back
 straight-on
 selfie
 selfiemirror
-﻿
+
 远近
 mid shot
 cowboy shot
@@ -458,15 +458,15 @@ low-angle shot
 upshorts
 upshirt
 wide shot
-﻿﻿phone screen
+phone screen
 mirror selfie
-﻿
+
 角度
 cinematic angle
 intense angle
 dramatic angle
 dutch angle
-﻿
+
 其他
 depth of field
 motion blur
@@ -737,7 +737,7 @@ gentle smile
 smirk
 expressionless
 cold face
-﻿
+
 怒
 glaring
 pout
@@ -746,7 +746,7 @@ sulking
 annoyed
 furious
 furrowed brow
-﻿
+
 惊
 surprised
 horrified
@@ -810,7 +810,7 @@ steam
 floating snowflake
 floating sakura
 lower on liquid
-﻿
+
 生理反应
 full-face blush
 dilated pupils
@@ -831,7 +831,7 @@ pussy
 pussy juice trail
 vaginal fluids
 lactation
-﻿
+
 动态互动
 body movement
 speed lines
@@ -842,13 +842,13 @@ skin slap
 bouncing breasts
 ass ripple
 splashing fluids
-﻿
+
 特效/粒子
 magical
 ripple
 glowing
 light particles
-﻿
+
 拟声词
 sound effects(指角色周围的性交动作啪啪或角色淫叫声等)
 
@@ -1053,7 +1053,7 @@ cowgirl position
 reverse cowgirl position
 amazon position
 sex from behind
-﻿
+
 特定性行为
 implied sex
 clothed sex
@@ -1143,7 +1143,7 @@ triple anal
 double vaginal
 triple vaginal
 multiple insertions
-﻿
+
 插入部位
 anal
 vaginal
@@ -1154,7 +1154,7 @@ anal object insertion
 vaginal object insertion
 food insertion
 animal insertion
-﻿
+
 插入状态/方式
 imminent anal
 imminent vaginal
@@ -1165,7 +1165,7 @@ large insertion
 male penetrated
 sounding
 tailjob
-﻿
+
 插入效果
 stomach bulge
 cum inflation

@@ -1,4 +1,4 @@
-import {maskReasoning,renderedBlockRange} from '../core/core.js';
+import {maskReasoning,renderedBlockRange,stripMarkdownText} from '../core/core.js';
 
 // Reconcile cards against the host-rendered text and observe replacements of the chat DOM.
 export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bindingFor,feedbackFor,isStreaming,captureSettings,reasoningFormat,onChatMutation}){
@@ -6,19 +6,11 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
 
     function collectVisibleText(root) {
         const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);const nodes=[];let text='',n;
-        const customTag=reasoningFormat().prefix?.match(/^<([\w-]+)>$/)?.[1]?.toLowerCase();
+        const customTag=reasoningFormat().prefix?.match(/^<([A-Za-z][\w-]*)>$/)?.[1]?.toLowerCase();
         while((n=walker.nextNode())) { if(n.parentElement.closest('.miao-image-card,.mes_reasoning,.mes_reasoning_details,think,thinking,analysis,reasoning,imgthink,imagethink,tag_think')||(customTag&&n.parentElement.closest(customTag)))continue; if(nodes.length)text+='\n';nodes.push({n,start:text.length});text+=n.textContent; }
         return {nodes,text};
     }
-    function sourceText(value) {
-        return String(value)
-            .replace(/!\[([^\]]*)\]\([^)]*\)/g,'$1')
-            .replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
-            .replace(/<!--[\s\S]*?-->/g,'')
-            .replace(/<\/?[A-Za-z][^>]*>/g,'')
-            .replace(/`{1,3}|\*{2}|_{2}|~~/g,'')
-            .replace(/\s/g,'').toLowerCase();
-    }
+    const sourceText=value=>stripMarkdownText(value).replace(/\s/g,'').toLowerCase();
     function insertionOffset(text,message,block) {
         const visible=[],offsets=[];
         for(let i=0;i<text.length;i++)if(!/\s/.test(text[i])){visible.push(text[i].toLowerCase());offsets.push(i);}
@@ -65,7 +57,12 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
         }
         if(found){
             const {start,end}=found,a=nodes.find(x=>x.start+x.n.length>start),b=nodes.find(x=>x.start+x.n.length>=end);
-            if(a&&b){const range=document.createRange();range.setStart(a.n,start-a.start);range.setEnd(b.n,end-b.start);range.deleteContents();range.insertNode(node);return true;}
+            if(a&&b){
+                const range=document.createRange();
+                range.setStart(a.n,Math.max(0,Math.min(a.n.length,start-a.start)));
+                range.setEnd(b.n,Math.max(0,Math.min(b.n.length,end-b.start)));
+                range.deleteContents();range.insertNode(node);return true;
+            }
         }
         // Regex or Markdown may remove the captured text from the rendered DOM.
         // Anchor the button between the nearest surviving text before and after it.
@@ -76,8 +73,7 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
             const previous=cards.filter(card=>Number(card.dataset.miaoBodyIndex)<index).sort((a,b)=>Number(b.dataset.miaoBodyIndex)-Number(a.dataset.miaoBodyIndex))[0];
             const next=cards.filter(card=>Number(card.dataset.miaoBodyIndex)>index).sort((a,b)=>Number(a.dataset.miaoBodyIndex)-Number(b.dataset.miaoBodyIndex))[0];
             if(previous)previous.after(node);else if(next)next.before(node);
-            else if(!text.trim())root.append(node);
-            else return false;
+            else root.append(node);
         }
         return true;
     }
@@ -85,62 +81,69 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
         chatObserver?.disconnect();
         try{
         document.querySelectorAll('#chat .mes').forEach(mes=>{
-            const index=mes.getAttribute('mesid');if(index===null||!/^\d+$/.test(index))return;
-            const message=ctx().chat[Number(index)],root=mes.querySelector('.mes_text');
-            const label=feedbackFor(message);
-            let status=mes.querySelector('.miao-secondary-feedback');
-            if(label&&root&&!mes.querySelector('textarea.edit_textarea,#curEditTextarea')){
-                if(!status){status=el('div',undefined,'miao-secondary-feedback');status.setAttribute('role','status');root.after(status);}
-                if(status.textContent!==label)status.textContent=label;
-            }else status?.remove();
-            if(!message||!root)return;
-            // The host replaces .mes_text with its editor. Never insert cards into it.
-            if(mes.querySelector('textarea.edit_textarea,#curEditTextarea')){
-                mes.querySelectorAll('.miao-image-card').forEach(card=>{card._cancelGesture?.();card.remove();});return;
-            }
-            // Streaming markdown is continually rebuilt by ST. Generate in the
-            // background and insert cards only after its final message render.
-            if(isStreaming(message))return;
-            const found=blocks(message),existing=[...root.querySelectorAll('.miao-image-card')],used=new Set();
-            for(const block of found) {
-                const view=describeCard(message,block,found);
-                const candidates=existing.filter(n=>!used.has(n)&&(n.dataset.miaoSource||'main')===view.source&&
-                    (n.dataset.miaoPrompt??n.dataset.miaoKey?.replace(/^\d+:(?:body:)?\d+:/,''))===view.prompt);
-                const old=candidates.find(n=>n.dataset.miaoOccurrence===view.occurrence)||
-                    existing.find(n=>!used.has(n)&&n.dataset.miaoKey===view.key)||candidates[0];
-                if(old){
-                    used.add(old);
-                    old.dataset.theme=view.theme;
-                    const bound=bindingFor(old),controls=[...old.querySelectorAll('img,button')];
-                    const boundHere=bound?.message===message&&bound.block.start===block.start&&bound.block.raw===block.raw&&bound.block.egg===block.egg&&bound.block.title===block.title&&
-                        bound.controls.length===controls.length&&bound.controls.every(n=>old.contains(n));
-                    const sameImage=old.querySelector('img')?.getAttribute('src')===view.imageURL;
-                    const sameVersion=old.querySelector('.miao-version-count')?.textContent===view.versionLabel;
-                    if(boundHere&&sameImage&&sameVersion&&old.dataset.status===view.status&&old.dataset.miaoKey===view.key&&
-                        old.dataset.miaoOccurrence===view.occurrence)continue;
+            try{
+                const index=mes.getAttribute('mesid');if(index===null||!/^\d+$/.test(index))return;
+                const message=ctx().chat[Number(index)],root=mes.querySelector('.mes_text');
+                const label=feedbackFor(message);
+                let status=mes.querySelector('.miao-secondary-feedback');
+                if(label&&root&&!mes.querySelector('textarea.edit_textarea,#curEditTextarea')){
+                    if(!status){status=el('div',undefined,'miao-secondary-feedback');status.setAttribute('role','status');root.after(status);}
+                    if(status.textContent!==label)status.textContent=label;
+                }else status?.remove();
+                if(!message||!root)return;
+                // The host replaces .mes_text with its editor. Never insert cards into it.
+                if(mes.querySelector('textarea.edit_textarea,#curEditTextarea')){
+                    mes.querySelectorAll('.miao-image-card').forEach(card=>{card._cancelGesture?.();card.remove();});return;
                 }
-                const card=makeCard(message,block,{view});
-                if(old){
-                    if(old.querySelector('img')&&!old.querySelector('.miao-image-tools')?.hidden&&view.imageURL)card.querySelector('.miao-image-tools').hidden=false;
-                    old._cancelGesture?.();old.replaceWith(card);
-                }else if(block.secondary)root.append(card);
-                else replaceLiteral(root,block.raw,card,message,block);
-            }
-            for(const old of existing)if(!used.has(old)){old._cancelGesture?.();old.remove();}
+                // Streaming markdown is continually rebuilt by ST. Generate in the
+                // background and insert cards only after its final message render.
+                if(isStreaming(message))return;
+                const found=blocks(message),existing=[...root.querySelectorAll('.miao-image-card')],used=new Set();
+                for(const block of found) {
+                    const view=describeCard(message,block,found);
+                    const candidates=existing.filter(n=>!used.has(n)&&(n.dataset.miaoSource||'main')===view.source&&
+                        (n.dataset.miaoPrompt??n.dataset.miaoKey?.replace(/^\d+:(?:body:)?\d+:/,''))===view.prompt);
+                    const old=candidates.find(n=>n.dataset.miaoOccurrence===view.occurrence)||
+                        existing.find(n=>!used.has(n)&&n.dataset.miaoKey===view.key)||candidates[0];
+                    if(old){
+                        used.add(old);
+                        old.dataset.theme=view.theme;
+                        const bound=bindingFor(old),controls=[...old.querySelectorAll('img,button')];
+                        const boundHere=bound?.message===message&&bound.block.start===block.start&&bound.block.raw===block.raw&&bound.block.egg===block.egg&&bound.block.title===block.title&&
+                            bound.controls.length===controls.length&&bound.controls.every(n=>old.contains(n));
+                        const sameImage=old.querySelector('img')?.getAttribute('src')===view.imageURL;
+                        const sameVersion=old.querySelector('.miao-version-count')?.textContent===view.versionLabel;
+                        if(boundHere&&sameImage&&sameVersion&&old.dataset.status===view.status&&old.dataset.miaoKey===view.key&&
+                            old.dataset.miaoOccurrence===view.occurrence)continue;
+                    }
+                    const card=makeCard(message,block,{view});
+                    if(old){
+                        if(old.querySelector('img')&&!old.querySelector('.miao-image-tools')?.hidden&&view.imageURL)card.querySelector('.miao-image-tools').hidden=false;
+                        old._cancelGesture?.();old.replaceWith(card);
+                    }else if(block.secondary)root.append(card);
+                    else replaceLiteral(root,block.raw,card,message,block);
+                }
+                for(const old of existing)if(!used.has(old)){old._cancelGesture?.();old.remove();}
+            }catch(error){console.error('[喵喵文生图] 渲染楼层插图失败',error);}
         });
         }finally{observeChat();}
     }
     function observeChat(){
-        // Some hosts replace #chat or mount it after extensions have initialized.
-        if(!chatRootObserver){
-            chatRootObserver=new MutationObserver(()=>{
-                const root=document.getElementById('chat');if(root===observedChat)return;
-                chatObserver?.disconnect();observedChat=null;observeChat();onChatMutation();
-            });
-            chatRootObserver.observe(document.body,{childList:true,subtree:true});
+        if(observedChat?.isConnected){
+            chatObserver?.observe(observedChat,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['src','mesid']});
+            return;
         }
-        const root=document.getElementById('chat');if(!root)return;
-        if(!chatObserver)chatObserver=new MutationObserver(()=>onChatMutation());
+        chatRootObserver?.disconnect();
+        const root=document.getElementById('chat');
+        chatRootObserver??=new MutationObserver(()=>{
+            const current=document.getElementById('chat');
+            if(current===observedChat&&observedChat?.isConnected)return;
+            chatObserver?.disconnect();observedChat=null;observeChat();onChatMutation();
+        });
+        const host=root?.parentElement||document.body;
+        chatRootObserver.observe(host,{childList:true,subtree:!root});
+        if(!root)return;
+        chatObserver??=new MutationObserver(()=>onChatMutation());
         observedChat=root;chatObserver.observe(observedChat,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['src','mesid']});
     }
     return {render:renderAll};

@@ -45,7 +45,7 @@ export function createResourceUpdater({settings,localBase,fetchImpl=fetch,now=Da
                     const manifest=validateResourceManifest(JSON.parse(await read('assets/resource-manifest.json')));
                     if(manifest.revision>latest.revision)latest=manifest;
                     checkedAt=now();notify();
-                }catch(cause){error=String(cause.message||cause);checkedAt=now();throw cause;}
+                }catch(cause){error=String(cause.message||cause);throw cause;}
                 finally{checking=false;pending=null;publish();}
                 return snapshot();
             })();return pending;

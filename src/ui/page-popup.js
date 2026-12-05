@@ -56,7 +56,7 @@ export function showPagePopup(content,{parent,onOpen,fillParent=false,closeLabel
             if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();finish();}
             else keepDialogTabFocus(event,card,{modal:true});
         };
-        const observer=new win.MutationObserver(()=>{if(!layer.isConnected)finish();});observer.observe(doc.body,{childList:true,subtree:true});
+        const observer=new win.MutationObserver(()=>{if(!layer.isConnected)finish();});observer.observe(mount,{childList:true});
         activeViewers.set(scope,()=>finish());
         doc.addEventListener('keydown',key,true);parent?.addEventListener('close',parentClosed);bindButtonPress(close,()=>finish());
         try{onOpen?.({dlg:card,completeAffirmative:()=>finish()});(settings?content.querySelector('.miao-drawer-close'):content.querySelector('[data-initial-focus]')||close)?.focus({preventScroll:true});}catch(error){finish(error);}

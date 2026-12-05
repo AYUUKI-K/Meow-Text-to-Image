@@ -4,7 +4,7 @@
     "scriptName": "喵喵文生图1-去标签-1024",
     "disabled": false,
     "runOnEdit": true,
-    "findRegex": "/^[\\t ]*\\x60{3}(?:html|xml)?[\\t ]*\\r?\\n\\s*\\\\?<\\s*easter[_-]egg\\s*\\\\?>\\s*((?:(?!\\\\?<\\s*easter[_-]egg\\s*\\\\?>)[\\s\\S])*?)\\s*\\\\?<\\s*\\\\?\\/\\s*easter[_-]egg\\s*\\\\?>[\\t ]*\\r?\\n[\\t ]*\\x60{3}[\\t ]*(?=\\r?$)|\\\\?<\\s*easter[_-]egg\\s*\\\\?>\\s*((?:(?!\\\\?<\\s*easter[_-]egg\\s*\\\\?>)[\\s\\S])*?)\\s*\\\\?<\\s*\\\\?\\/\\s*easter[_-]egg\\s*\\\\?>|image###(?:(?!image###)[\\s\\S])*?###|┈{2,}[^\\r\\n]*?┈{2,}/gim",
+    "findRegex": "/^[\\t ]*\\x60{3}(?:html|xml)?[\\t ]*\\r?\\n\\s*\\\\?<\\s*easter[_-]egg\\s*\\\\?>((?:(?!\\\\?<\\s*easter[_-]egg\\s*\\\\?>)[\\s\\S])*?)\\\\?<\\s*\\\\?\\/\\s*easter[_-]egg\\s*\\\\?>[\\t ]*\\r?\\n[\\t ]*\\x60{3}[\\t ]*(?=\\r?$)|\\\\?<\\s*easter[_-]egg\\s*\\\\?>((?:(?!\\\\?<\\s*easter[_-]egg\\s*\\\\?>)[\\s\\S])*?)\\\\?<\\s*\\\\?\\/\\s*easter[_-]egg\\s*\\\\?>|image###(?:(?!image###)[\\s\\S])*?###|┈{2,}[^\\r\\n]*?┈{2,}/gim",
     "trimStrings": [],
     "replaceString": "",
     "placement": [
@@ -53,7 +53,7 @@
   {
     "id": "80b95c4d-ed3c-497d-9723-e112dc881e5d",
     "scriptName": "喵喵文生图4-彩蛋介绍美化-1024",
-    "findRegex": "/^[\\t ]*\\x60{3}(?:html|xml)?[\\t ]*\\r?\\n\\s*\\\\?<\\s*easter[_-]egg\\s*\\\\?>\\s*((?:(?!\\\\?<\\s*easter[_-]egg\\s*\\\\?>)[\\s\\S])*?)\\s*\\\\?<\\s*\\\\?\\/\\s*easter[_-]egg\\s*\\\\?>[\\t ]*\\r?\\n[\\t ]*\\x60{3}[\\t ]*(?=\\r?$)|\\\\?<\\s*easter[_-]egg\\s*\\\\?>\\s*((?:(?!\\\\?<\\s*easter[_-]egg\\s*\\\\?>)[\\s\\S])*?)\\s*\\\\?<\\s*\\\\?\\/\\s*easter[_-]egg\\s*\\\\?>/gim",
+    "findRegex": "/^[\\t ]*\\x60{3}(?:html|xml)?[\\t ]*\\r?\\n\\s*\\\\?<\\s*easter[_-]egg\\s*\\\\?>((?:(?!\\\\?<\\s*easter[_-]egg\\s*\\\\?>)[\\s\\S])*?)\\\\?<\\s*\\\\?\\/\\s*easter[_-]egg\\s*\\\\?>[\\t ]*\\r?\\n[\\t ]*\\x60{3}[\\t ]*(?=\\r?$)|\\\\?<\\s*easter[_-]egg\\s*\\\\?>((?:(?!\\\\?<\\s*easter[_-]egg\\s*\\\\?>)[\\s\\S])*?)\\\\?<\\s*\\\\?\\/\\s*easter[_-]egg\\s*\\\\?>/gim",
     "replaceString": "<div style=\"\n  width: 88%;\n  margin: 0.8em auto 0.4em;\n  text-align: center;\n  color: currentColor;\n  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', 'PingFang SC', sans-serif;\n  font-size: 0.68em;\n  line-height: 1.7;\n  letter-spacing: 0.05em;\n  font-style: italic;\n  opacity: 0.48;\n  box-sizing: border-box;\n\">\n  $1$2\n</div>",
     "trimStrings": [],
     "placement": [

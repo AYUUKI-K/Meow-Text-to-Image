@@ -41,7 +41,7 @@ const definitions = [
         "toggleable": true,
         "defaultEnabled": true,
         "slots": {
-            "body": "4. 如果角色是著名角色，必须只写(1.5::English Name::1.5::English Source::)，严禁描述该角色的默认特征(如默认发色、瞳色、默认服装)，默认会自动补全默认外貌，仅当文中描述了变异(湿身/战损/换装)时，才追加对应标签。"
+            "body": "4. 如果角色是著名角色，必须只写 1.5::English Name::, 1.5::English Source::，严禁描述该角色的默认特征(如默认发色、瞳色、默认服装)，默认会自动补全默认外貌，仅当文中描述了变异(湿身/战损/换装)时，才追加对应标签。"
         },
         "children": []
     },

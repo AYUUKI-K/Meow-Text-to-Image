@@ -36,6 +36,7 @@ publicFiles.add('src/core/drawing-size.js');
 publicFiles.add('src/chat/secondary-tags.js');
 publicFiles.add('tests/support/prompt-tree-preview.mjs');
 for(const name of ['tree-defaults','tree-settings'])publicFiles.add('src/prompts/'+name+'.js');
+for(const name of ['dom','config-view','vibes-view','modals'])publicFiles.add('src/ui/'+name+'.js');
 const manifest=JSON.parse(await readFile(new URL('manifest.json',root),'utf8'));
 const savedPreviewImages=new Map();
 const simpleQueueRequests=[];

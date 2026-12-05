@@ -16,6 +16,7 @@ const releasedBooks=new Set([
     '8da8fa8d9ddac9420a02669fa51c676fec2e7fbcfb591a44a4265a6c0b99a5bc',
     'a17925282995f6337954eb3894fb25ae301da5d1c4746d857c399ff20f812fdf',
     '4d9ad7c1782ba3f56e515e8529d62c39e3727c6750713e6e84ddf033c8247aba',
+    '9d1562b47136e125c2fe97740c3cbe07352dff0df67afcf9cd7fecd3d1e636f4',
 ]);
 
 const ordered=value=>Array.isArray(value)?value.map(ordered):value&&typeof value==='object'

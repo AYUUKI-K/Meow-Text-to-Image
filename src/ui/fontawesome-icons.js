@@ -32,8 +32,11 @@ export async function loadHostIcons(fetchImpl=fetch){
     const loading=(async()=>{
         const results=await Promise.allSettled(['solid','brands'].map(async family=>{
             const file=family==='solid'?'fontawesome':'brands';
-            const response=await fetchImpl(`/css/${file}.min.css`,{signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('图标库读取失败');
-            return parseIconCSS(await response.text(),family);
+            const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+            try{
+                const response=await fetchImpl(`/css/${file}.min.css`,{signal:controller.signal});if(!response.ok)throw Error('图标库读取失败');
+                return parseIconCSS(await response.text(),family);
+            }finally{clearTimeout(timer);}
         }));
         const icons=results.flatMap(result=>result.status==='fulfilled'?result.value:[]);
         if(!icons.length)throw Error('无法读取酒馆的 Font Awesome 图标库，请刷新后重试');
