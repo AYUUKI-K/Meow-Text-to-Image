@@ -14,7 +14,7 @@ const prompt={capture:{start:'绘图开始',end:'绘图结束'},frame:true,dialo
 const entry=(uid,comment,content)=>({uid,comment,content,constant:true,disable:false});
 const groups=(globalLore=[])=>({globalLore,characterLore:[],chatLore:[],personaLore:[]});
 
-function fixture({legacy=true}={}){
+function fixture({legacy=true,onDelete}={}){
     const modified=structuredClone(bundled);
     modified.entries[1].content=modified.entries[1].content.replace('::ELLA}}','::{{user}} test-persona}}');
     modified.entries[4].disable=true;
@@ -47,7 +47,10 @@ function fixture({legacy=true}={}){
         async fetchImpl(route,{body}){
             const {name,data}=JSON.parse(body);
             calls.push([route,name]);
-            if(route==='/api/worldinfo/delete')books.delete(name);
+            if(route==='/api/worldinfo/delete'){
+                if(onDelete)return onDelete(name,books);
+                books.delete(name);
+            }
             else if(route==='/api/worldinfo/edit')books.set(name,data);
             else assert.fail('unexpected route '+route);
             return new Response(null,{status:204});
@@ -82,8 +85,26 @@ test('cleanup removes only tracked and exact released files and migrates setting
 test('deletion is skipped if migration settings cannot be saved',async()=>{
     const {manager,books,calls,failSave}=fixture();
     failSave();
-    await assert.rejects(manager.initializeLegacyWorlds(),/fixture save failed/);
+    await assert.rejects(manager.initializeLegacyWorlds(),error=>/无法迁移旧世界书设置/.test(error.message)&&error.cause.message==='fixture save failed');
     assert.deepEqual(calls,[]);
+    assert.ok(books.has(WORLD_NAME));
+});
+
+test('cleanup treats a concurrent removal as completed even when the book was never selected globally',async()=>{
+    const {manager,settings,worlds}=fixture({onDelete:(name,books)=>{
+        books.delete(name);
+        return new Response('World file missing',{status:404});
+    }});
+    worlds.selected_world_info.length=0;
+    assert.deepEqual(await manager.initializeLegacyWorlds(),[WORLD_NAME]);
+    assert.deepEqual(settings.removedBundledWorlds,[WORLD_NAME]);
+    assert.deepEqual(worlds.world_info.globalSelect,[]);
+});
+
+test('when the book still exists cleanup reports the real delete status and retains the file',async()=>{
+    const {manager,settings,books}=fixture({onDelete:()=>new Response('Forbidden',{status:403})});
+    await assert.rejects(manager.initializeLegacyWorlds(),/酒馆未能删除旧世界书.*HTTP 403/);
+    assert.equal(settings.removedBundledWorlds,undefined);
     assert.ok(books.has(WORLD_NAME));
 });
 

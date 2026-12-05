@@ -131,6 +131,7 @@ function saveGeneratedImage(data,folder,name){
 }
 
 const resourceUpdater=createResourceUpdater({settings,localBase:base,save,onChange:()=>{eggMarkerCache.invalidate();settingsHost?.dispatchEvent(new Event('miao-resources-changed'));},onAvailable:({latest})=>notices.info(`${latest.worldName} 可更新，点此查看`,'喵喵文生图',{escapeHtml:true,timeOut:10000,onclick:()=>openSettings('resources')})});
+let legacyWorldCleanupError='';
 ensureProfileIds(settings.profiles);
 for(const warning of reconcileProfileSelection(settings))notices.warning(warning,'配置选择');
 const configuredEggMarker=()=>settings.promptConfig?.version===2?settings.promptConfig.params?.eggMarker:settings.promptConfig?.fixed?.彩蛋标签;
@@ -142,7 +143,10 @@ const {preparePromptGroups,initializeLegacyWorlds,drawingEggMarker,builtinOutput
     readWorldMacroSettings,saveWorldMacroSettings,readWorldOptions,saveWorldOptions,installWorld,installRegex,installDefaults}=createTavernResources({
     settings,worlds:wi,regex:regexEngine,context:ctx,updater:resourceUpdater,persist:persistSettings,
     isCurrentUser:()=>getCurrentUserHandle()===directUser,
-    isWorldBeingEdited:name=>document.getElementById('world_editor_select')?.value===name,
+    isWorldBeingEdited:name=>{
+        const selected=document.getElementById('world_editor_select')?.selectedOptions?.[0];
+        return selected?.text===name||selected?.value===name;
+    },
     onWorldChanged:()=>eggMarkerCache.invalidate(),
     onPackApplied:()=>{
         renderAll();
@@ -773,7 +777,7 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
         confirmCustomVibeOrigin:({generationOrigin,encodeOrigin})=>confirmSettings(`在线编码将使用同一个 API Key。生图站点：${generationOrigin}\n编码站点：${encodeOrigin}\n只有在你信任该编码站点时才继续保存。`,'确认跨站点 Vibe 编码',{confirmLabel:'确认并保存'}),
         removeFavorite:async id=>{if(!await confirmSettings('删除这条收藏？图片文件会保留。','删除收藏'))return false;await favorites.remove(id);return true;},
         collectImage:url=>openSettings('favorites',draftFromImage(url)),
-        getResourceStatus:resourceUpdater.snapshot,checkResources:resourceUpdater.check,theme:resolvedTheme,onTheme:applyTheme,onError:errorPopup,
+        getResourceStatus:()=>({...resourceUpdater.snapshot(),legacyWorldCleanupError}),checkResources:resourceUpdater.check,theme:resolvedTheme,onTheme:applyTheme,onError:errorPopup,
         confirmDeleteProfiles:profiles=>{const question=el('div'),list=el('ul',undefined,'miao-delete-profile-list');question.append(el('p',`删除选中的 ${profiles.length} 个串？`));for(const profile of profiles)list.append(el('li',profile.name));question.append(list,el('p','只移除配置，保留已保存的例图文件和聊天图片。'));return confirmSettings(question,`删除 ${profiles.length} 个串`);},
         refreshProfilePreview:(profile,options)=>profilePreviews.refresh(profile,{...options,scope:{folder:validateFolder(settings.folder),...generationOptions(settings)}}),getPreviewState:profile=>profilePreviews.state(profile),
         exportPromptFile,restorePromptPreview:async(preview,profile)=>{
@@ -957,7 +961,7 @@ async function init() {
         }catch{notices.warning('提示词迁移或保存失败，可在资源页重试保存。','提示词');}
     }
     try{await initializeLegacyWorlds();}
-    catch{notices.warning('旧版绘图世界书清理未完成，下次打开酒馆时会重试。','资源');}
+    catch(error){legacyWorldCleanupError=error.message;}
     mountMenu();refreshFloating();save();
     const previousLimit=settings.secondaryTagAPI?.maxTags;
     if (Number.isInteger(previousLimit)&&previousLimit>0) {
@@ -1040,4 +1044,10 @@ async function init() {
 
 
 }
-jQuery(()=>guard(init)());
+jQuery(()=>{
+    const {eventSource,eventTypes}=ctx(),ready=eventTypes.APP_READY;
+    if(!ready)return guard(init)();
+    // The host can load extensions before it accepts settings writes.
+    const start=()=>{eventSource.removeListener(ready,start);void guard(init)();};
+    eventSource.on(ready,start);
+});

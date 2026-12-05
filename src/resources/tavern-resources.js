@@ -65,25 +65,54 @@ export function createTavernResources({settings,worlds,regex,context,updater,per
         const existing=getScriptsByType(SCRIPT_TYPES.GLOBAL,{allowedOnly:false});
         await saveScriptsByType(mergeRegexRules(existing,rules),SCRIPT_TYPES.GLOBAL);
     }
+    function cleanupError(action,error){
+        return Error(action+(error.status?'（HTTP '+error.status+'）':'')+'。',{cause:error});
+    }
+    async function missingFromHost(name){
+        if(!isCurrentUser())return false;
+        try{await worlds.updateWorldInfoList();}
+        catch{return false;}
+        return isCurrentUser()&&!worlds.world_names.includes(name);
+    }
+    async function readLegacyBook(name){
+        try{return await readBook(name,{fresh:true});}
+        catch(error){
+            if(await missingFromHost(name))return null;
+            throw cleanupError(`无法读取旧世界书「${name}」，已保留`,error);
+        }
+    }
     async function migrateLegacy(){
         if(cleanupDone)return [];
         assertUser();
         const names=legacyDrawingNames(settings,worlds.world_names);
         if(!names.length){cleanupDone=true;return [];}
         if(!settings.builtinDrawing){
-            const old=await readBook(names[0],{fresh:true});
-            const bundled=await bundledTemplate();
-            await savePatch({builtinDrawing:migrateBuiltinPreferences(bundled,old)});
+            let old;
+            for(const name of names){
+                old=await readLegacyBook(name);
+                if(old)break;
+            }
+            try{
+                const bundled=await bundledTemplate();
+                await savePatch({builtinDrawing:migrateBuiltinPreferences(bundled,old)});
+            }catch(error){throw cleanupError('无法迁移旧世界书设置，旧书已保留',error);}
         }
         const canRemove=name=>isCurrentUser()&&settings.customDrawingWorld!==name&&!isWorldBeingEdited(name)&&
             !legacyBookInUse(name,context(),worlds.world_info);
         const deleted=[];
+        let failure;
         try{
             for(const name of names){
                 if(!canRemove(name))continue;
-                const book=await readBook(name,{fresh:true});
-                if(!await isUnmodifiedLegacyBook(book)||!canRemove(name))continue;
-                await post('world-delete','/api/worldinfo/delete',{name});
+                try{
+                    const book=await readLegacyBook(name);
+                    if(!await isUnmodifiedLegacyBook(book)||!canRemove(name))continue;
+                    try{await post('world-delete','/api/worldinfo/delete',{name});}
+                    catch(error){
+                        if(!await missingFromHost(name))throw cleanupError(`酒馆未能删除旧世界书「${name}」`,error);
+                    }
+                }catch(error){failure??=error;continue;}
+                if(!isCurrentUser())break;
                 worlds.worldInfoCache?.delete(name);
                 const selected=worlds.selected_world_info;
                 for(let i=selected.length-1;i>=0;i--)if(selected[i]===name)selected.splice(i,1);
@@ -93,11 +122,14 @@ export function createTavernResources({settings,worlds,regex,context,updater,per
         }finally{
             if(deleted.length&&isCurrentUser()){
                 settings.removedBundledWorlds=[...new Set([...(settings.removedBundledWorlds??[]),...deleted])];
-                await worlds.updateWorldInfoList();
-                await persist();
+                try{await worlds.updateWorldInfoList();}
+                catch(error){failure??=cleanupError('旧世界书已移除，酒馆列表刷新失败',error);}
+                try{await persist();}
+                catch(error){failure??=cleanupError('旧世界书已移除，清理记录保存失败',error);}
                 onWorldChanged();
             }
         }
+        if(failure)throw failure;
         cleanupDone=true;
         return deleted;
     }

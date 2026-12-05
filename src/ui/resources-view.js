@@ -325,10 +325,13 @@ export function createResourcesView({
 
         const pack=section(body,'提示词与正则'),resourceStatus=node('p',undefined,'miao-notice');
         resourceStatus.setAttribute('role','status');pack.append(resourceStatus);
+        const cleanupStatus=node('p',undefined,'miao-notice');cleanupStatus.setAttribute('role','status');pack.append(cleanupStatus);
         const paintResources=()=>{
             const state=getResourceStatus();
             resourceStatus.textContent=state.checking?'正在检查资源…':state.error?'资源检查失败，可重试':
                 state.available?`${state.latest.worldName} 可更新`:settings.installed?'资源已是最新':'内置资源未载入';
+            cleanupStatus.textContent=state.legacyWorldCleanupError??'';
+            cleanupStatus.hidden=!cleanupStatus.textContent;
         };
         paintResources();
         const tools=node('div',undefined,'miao-actions');pack.append(tools);
