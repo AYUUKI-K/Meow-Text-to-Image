@@ -46,7 +46,8 @@ import * as hostUtils from '../../../utils.js';
 import {createFloatingEntry,bindImageZoom} from './src/ui/interactions.js';
 import {persistHostSettings} from './src/platform/settings-save.js';
 import {createPromptTranslator} from './src/prompts/translation.js';
-import {filterDrawingWorldEntries,bindWorldFrame} from './src/resources/resources.js';
+import {drawingSource} from './src/resources/legacy-drawing-worlds.js';
+import {bundledWorldVersion} from './src/resources/resources.js';
 import {createTavernResources} from './src/resources/tavern-resources.js';
 import { writeSecret, SECRET_KEYS } from '../../../secrets.js';
 import { getCurrentUserHandle } from '../../../user.js';
@@ -78,6 +79,9 @@ const requestQueue=createQueueTransport({getHeaders:()=>ctx().getRequestHeaders(
 const updater=createExtensionUpdater({moduleURL:import.meta.url,getHeaders:()=>ctx().getRequestHeaders(),getGlobal:name=>extensionAPI.extensionTypes?.[name]==='global'});
 const newInstallation=extension_settings[ID]==null;
 const settings=extension_settings[ID] ??= {enabled:true,stream:false,pattern:'image###([\\s\\S]*?)###',profiles:[{...defaults}],active:0,installed:false};
+const savedDrawingSource=drawingSource(settings);
+if(settings.customDrawingWorld===undefined&&settings.world&&!bundledWorldVersion(settings.world))settings.customDrawingWorld=settings.world;
+settings.tagSource=savedDrawingSource;
 const notices=createNotifications(settings,toastr);
 const generationModeMigrated=migrateGenerationMode(settings);
 settings.theme = 'auto';
@@ -131,23 +135,23 @@ ensureProfileIds(settings.profiles);
 for(const warning of reconcileProfileSelection(settings))notices.warning(warning,'配置选择');
 const configuredEggMarker=()=>settings.promptConfig?.version===2?settings.promptConfig.params?.eggMarker:settings.promptConfig?.fixed?.彩蛋标签;
 const eggMarkerCache=createEggMarkerCache({
-    read:async()=>secondaryEnabled(settings)?configuredEggMarker()||'':(await readWorldMacroSettings()).macros
-        .findLast(m=>m.scope==='setvar'&&m.name==='彩蛋标签')?.value||'',
-    key:()=>secondaryEnabled(settings)?JSON.stringify(['secondary',configuredEggMarker()]):JSON.stringify(['world',settings.world,wi.world_names]),
+    read:()=>secondaryEnabled(settings)?configuredEggMarker()||'':drawingEggMarker(),
+    key:()=>JSON.stringify([settings.tagSource,settings.customDrawingWorld,configuredEggMarker()]),
 });
-const {worldName:resourceWorldName,readWorldMacroSettings,saveWorldMacroSettings,readWorldOptions,saveWorldOptions,
-    installWorld,installRegex,installDefaults,ensureMainWorld,restoreResourceChatBinding}=createTavernResources({
-    settings,worlds:wi,regex:regexEngine,context:ctx,updater:resourceUpdater,save,persist:persistSettings,
+const {preparePromptGroups,initializeLegacyWorlds,drawingEggMarker,builtinOutput,listDrawingWorlds,saveCustomDrawingWorld,
+    readWorldMacroSettings,saveWorldMacroSettings,readWorldOptions,saveWorldOptions,installWorld,installRegex,installDefaults}=createTavernResources({
+    settings,worlds:wi,regex:regexEngine,context:ctx,updater:resourceUpdater,persist:persistSettings,
+    isCurrentUser:()=>getCurrentUserHandle()===directUser,
+    isWorldBeingEdited:name=>document.getElementById('world_editor_select')?.value===name,
     onWorldChanged:()=>eggMarkerCache.invalidate(),
-    onCharacterWorldChanged:(oldNames,name)=>{
-        const select=document.getElementById('character_world');
-        if(select&&oldNames.includes(select.value))select.value=name;
-    },
-    onPackApplied:name=>{
+    onPackApplied:()=>{
         renderAll();
-        notices.success(`${name} 与正则已更新，原宏和开关已保留`,'资源更新');
+        notices.success('内嵌提示词与正则已更新','资源更新');
     },
 });
+const mainOutputOptions=()=>settings.tagSource==='builtin'
+    ?builtinOutput()??drawingOptions(settings.promptConfig)
+    :{...drawingOptions(settings.promptConfig),count:{max:Infinity}};
 const profilePreviews=createProfilePreviews({profiles:()=>settings.profiles,library:()=>settings.vibeLibrary,prompt:()=>settings.samplePrompt,onQueued:()=>notices.info('例图已加入生图队列','喵喵文生图'),enqueue,generate:(request,{onStatus,...scope},canContinue)=>submitImage(request,scope,{canContinue,onStatus}),saveImage:(data,scope)=>saveGeneratedImage(data,scope.folder,`sample-${Date.now()}-${randomId()}`),persist:persistSettings,onChange:()=>settingsHost?.dispatchEvent(new Event('miao-profile-previews')),onError:error=>generationError(error)});
 const directUser=getCurrentUserHandle(),directVault=createKeyVault(directUser);
 const customVault=createKeyVault(JSON.stringify([directUser,'custom-novelai']));
@@ -315,7 +319,7 @@ function generate(message,block,{automatic=false,egg,requiresFinalEggTag=false}=
     if(egg!==undefined||!settings.eggProfileEnabled){try{return start();}catch(error){generationError(error);return;}}
     return eggMarkerCache.read().then(marker=>{
         const parsed=parseGenerationBody(liveMessage(message)?.mes??'',settings.pattern,reasoningFormat(),marker);
-        const selection=selectEggBlock(parsed,{implicitEgg:!secondaryEnabled(settings)&&drawingOptions(settings.promptConfig).egg});
+        const selection=selectEggBlock(parsed,{implicitEgg:!secondaryEnabled(settings)&&mainOutputOptions().egg});
         egg=selection.block?.start===block.start;requiresFinalEggTag=egg&&selection.implicit;
         return start();
     }).catch(generationError);
@@ -424,7 +428,7 @@ async function saveSecondarySettings(source,values,library){
     savingSecondarySettings=true;
     const previous=settings.tagSource,previousConnection=settings.secondaryTagAPI;
     const previousLibrary=settings.secondaryTagPresets;
-    let restoreKey,sourceSaved=false;
+    let restoreKey;
     try{
         if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');
         if(values){
@@ -442,15 +446,13 @@ async function saveSecondarySettings(source,values,library){
         if(library)settings.secondaryTagPresets=library;
         settings.tagSource=source;
         await persistSettings();
-        sourceSaved=true;
-        if(source==='main')await ensureMainWorld();
+        eggMarkerCache.invalidate();
         autoSession=null;secondaryGeneration.sourceChanged();
         if(previous!==source)refreshFloating();
         renderAll();
     }catch(error){
         settings.tagSource=previous;settings.secondaryTagAPI=previousConnection;settings.secondaryTagPresets=previousLibrary;
         await restoreKey?.().catch(()=>{});
-        if(source==='main'&&sourceSaved)await persistSettings().catch(()=>{});
         throw error;
     }finally{savingSecondarySettings=false;}
 }
@@ -780,7 +782,7 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
             return {url,signature:sampleSignature(profile,settings.vibeLibrary,settings.samplePrompt),created:Date.now()};
         },
         onChange:async reason=>{
-            if(reason===true)void guard(ensureMainWorld)();
+            if(reason===true&&!settings.installed)void guard(installDefaults)();
             if(reason!=='favorites'){
                 autoSession=null;
                 secondaryGeneration.cancelIfStale();
@@ -790,7 +792,7 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
         },
         saveKey:async(input,{notify=true}={})=>{await saveCurrentKey({input,vault:directVault,settings,writeServerKey:key=>writeSecret(SECRET_KEYS.NOVEL,key),fingerprint:fingerprintKey,save});if(notify)notices.success(settings.rememberDirectKey?'NAI Key 已保存到酒馆和当前设备，刷新后可继续使用':'NAI Key 已保存，直连 Key 仅在当前页面暂存');},
         saveCustomConnection:async(values,{notify=true}={})=>{if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');await saveCustomConnection({settings,vault:customVault,...values,fingerprint:fingerprintKey,save});if(notify)notices.success('自定义连接已保存');},
-        saveSecondarySettings,listSecondaryModels,saveDrawingRules,readWorldOptions,saveWorldOptions,readWorldMacroSettings,saveWorldMacroSettings,readRoleBindings:roleBindingSnapshot,saveRoleBindings,testImage,installDefaults,installWorld,installRegex,listImages,deleteImages,cleanOldImages,changeFolder,saveCapture,queueStatus,openImage,downloadImages,bindImage,
+        saveSecondarySettings,listSecondaryModels,saveDrawingRules,listDrawingWorlds,saveCustomDrawingWorld,readWorldOptions,saveWorldOptions,readWorldMacroSettings,saveWorldMacroSettings,readRoleBindings:roleBindingSnapshot,saveRoleBindings,testImage,installDefaults,installWorld,installRegex,listImages,deleteImages,cleanOldImages,changeFolder,saveCapture,queueStatus,openImage,downloadImages,bindImage,
         secondaryKeyAvailable:()=>settings.secondaryTagAPI?.url?secondaryVault(settings.secondaryTagAPI.url).get().then(Boolean):false,
         saveSecondaryPresets:library=>saveSecondarySettings('secondary',undefined,library),
         exportSecondaryPreset:preset=>{const {blob,name}=secondaryPresetFile(preset);return prepareFileDownload(blob,name);},
@@ -856,7 +858,7 @@ async function autoLatest() {
     if(secondaryEnabled(settings)||!settings.enabled||!session||session.chat!==currentChat())return;
     const message=latestImageMessage(ctx().chat),swipe=message?.swipe_id??0;
     if(!message||!canAutoGenerate(ctx().chat,message,settings.mode,generationChat===currentChat()))return;
-    const output=drawingOptions(settings.promptConfig);
+    const output=mainOutputOptions();
     const marker=await session.marker;
     if(autoSession!==session||session.chat!==currentChat()||latestImageMessage(ctx().chat)!==message||(message.swipe_id??0)!==swipe)return;
     // Re-read live text after waiting for macros; never enqueue stale candidates.
@@ -919,17 +921,9 @@ const secondaryGeneration=createSecondaryGeneration({
 async function init() {
     const c=ctx();
     secondaryGeneration.rememberLoadedMessages();
-    if(c.eventTypes.WORLDINFO_ENTRIES_LOADED)c.eventSource.on(c.eventTypes.WORLDINFO_ENTRIES_LOADED,groups=>{
-        if(!settings.enabled||!groups)return;
-        const lists=[groups.globalLore,groups.characterLore,groups.chatLore,groups.personaLore];
-        const filtered=secondaryEnabled(settings)?filterDrawingWorldEntries(lists,settings.world):bindWorldFrame(lists,settings.world,needsWorldFrame(settings));
-        // The host keeps the original arrays after emitting the event.
-        for(const [index,entries] of lists.entries()){
-            if(!Array.isArray(entries)||entries===filtered[index])continue;
-            const remaining=filtered[index];
-            entries.length=remaining.length;
-            for(let i=0;i<remaining.length;i++)entries[i]=remaining[i];
-        }
+    if(c.eventTypes.WORLDINFO_ENTRIES_LOADED)c.eventSource.on(c.eventTypes.WORLDINFO_ENTRIES_LOADED,async groups=>{
+        try{await preparePromptGroups(groups,{capture:captureSettings(),frame:needsWorldFrame(settings),dialogue:eggDialogueLanguage(settings)});}
+        catch(error){void errorPopup(error);}
     });
     const sharedMacros={
         ...captureMacroValues({get start(){return settings.startTag;},get end(){return settings.endTag;}}),
@@ -943,9 +937,9 @@ async function init() {
     if(c.eventTypes.WORLDINFO_UPDATED)c.eventSource.on(c.eventTypes.WORLDINFO_UPDATED,()=>eggMarkerCache.invalidate());
     if(!settings.promptConfig){
         try{
-            const name=resourceWorldName();
-            const book=name?await wi.loadWorldInfo(name):null;
-            if(name&&!book)throw Error('无法读取旧世界书');
+            const name=settings.world;
+            const exists=wi.world_names.includes(name),book=exists?await wi.loadWorldInfo(name):null;
+            if(exists&&!book)throw Error('无法读取旧世界书');
             settings.promptConfig=book&&!newInstallation?migratePromptSettings(book):defaultPromptSettings();
         }catch{
             settings.promptConfig=defaultPromptSettings();settings.promptConfig.migration={status:'failed'};
@@ -962,6 +956,8 @@ async function init() {
             }
         }catch{notices.warning('提示词迁移或保存失败，可在资源页重试保存。','提示词');}
     }
+    try{await initializeLegacyWorlds();}
+    catch{notices.warning('旧版绘图世界书清理未完成，下次打开酒馆时会重试。','资源');}
     mountMenu();refreshFloating();save();
     const previousLimit=settings.secondaryTagAPI?.maxTags;
     if (Number.isInteger(previousLimit)&&previousLimit>0) {
@@ -1000,7 +996,6 @@ async function init() {
         settingsHost?.dispatchEvent(new Event('miao-role-scope-changed'));
         streamActive=false;generationChat=null;autoSession=null;secondaryGeneration.chatChanged();
         scheduleRender(false);setTimeout(()=>{
-            void guard(restoreResourceChatBinding)();
             void guard(indexChatImages)();
         },0);
     });
@@ -1036,9 +1031,7 @@ async function init() {
     });
     for(const event of ['SECRET_WRITTEN','SECRET_DELETED','SECRET_ROTATED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],key=>{if(key===SECRET_KEYS.NOVEL){settings.keyHash='';save();settingsHost?.dispatchEvent(new Event('miao-key-changed'));}});
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
-    void guard(restoreResourceChatBinding)();
     if(settings.enabled&&!settings.installed)await installDefaults();
-    else await guard(ensureMainWorld)({installMissing:false});
     indexChatImages();renderAll();autoLatest();
     resourceUpdater.check().catch(()=>{});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)resourceUpdater.check().catch(()=>{});});

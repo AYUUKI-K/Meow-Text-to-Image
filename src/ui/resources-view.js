@@ -9,7 +9,7 @@ import {activeSecondaryPreset,addSecondaryPreset,listedSecondaryMacros,readSecon
 export function createResourcesView({
     root,settings,render,onError,
     node,section,field,action,safe,showPreparedFile,
-    getResourceStatus,checkResources,installDefaults,installWorld,installRegex,
+    getResourceStatus,checkResources,installDefaults,installWorld,installRegex,listDrawingWorlds,saveCustomDrawingWorld,
     readWorldOptions,saveWorldOptions,readWorldMacroSettings,saveWorldMacroSettings,
     saveSecondarySettings,secondaryKeyAvailable,listSecondaryModels,saveDrawingRules,
     saveSecondaryPresets,exportSecondaryPreset,lastSecondaryRequest,readRoleBindings,saveRoleBindings,saveCapture,
@@ -183,27 +183,38 @@ export function createResourcesView({
         let savingRules,worldMacrosView;
         const options=drawingOptions(settings.promptConfig),controls={};
         let switching=false;
-        const selectedSource=()=>secondaryEnabled(settings)?'secondary':'external';
+        const selectedSource=()=>settings.tagSource;
         const source=field(resources,'来源',selectedSource(),async value=>{
             if(switching)return;switching=true;source.disabled=true;
             try{
                 if(secondaryEnabled(settings))await commitRules();else await commitPage();
-                await withPromptLock(()=>saveSecondarySettings(value==='secondary'?'secondary':'main'));
+                await withPromptLock(()=>saveSecondarySettings(value));
                 render();
             }
             catch(error){source.value=selectedSource();onError(error);}finally{switching=false;source.disabled=false;}
-        },{options:[['external','主API（世界书）'],['secondary','副API']]});
-        const sourceHelp=node('p',secondaryEnabled(settings)
-            ?'酒馆写完正文后，另一个接口根据正文写绘图提示词。'
-            :'启用绘图世界书，让酒馆当前的聊天模型在回复里一起写绘图提示词。','miao-muted');
+        },{options:[['builtin','主API（内嵌提示词）'],['custom','主API（自定义提示词）'],['secondary','副API']]});
+        const selected=selectedSource(),secondary=selected==='secondary',builtin=selected==='builtin';
+        const sourceHelp=node('p',{
+            builtin:'插件自动提供绘图规则，酒馆当前的聊天模型一起写正文和绘图提示词。',
+            custom:'选择你自己的绘图世界书，酒馆当前的聊天模型按它的规则写绘图提示词。',
+            secondary:'酒馆写完正文后，另一个接口根据正文写绘图提示词。',
+        }[selected],'miao-muted');
         sourceHelp.id='miao-prompt-source-help';
         source.setAttribute('aria-describedby',sourceHelp.id);
         resources.append(sourceHelp);
-        const secondary=secondaryEnabled(settings);
+        if(selected==='custom'){
+            const world=settings.customDrawingWorld??'',names=listDrawingWorlds();
+            const choices=[['','选择世界书'],...names.map(name=>[name,name])];
+            if(world&&!names.includes(world))choices.push([world,world+'（已移除）']);
+            const picker=field(resources,'绘图世界书',world,async name=>{
+                try{await withPromptLock(()=>saveCustomDrawingWorld(name));}
+                catch(error){picker.value=settings.customDrawingWorld??'';onError(error);}
+            },{options:choices});
+        }
         const rules=secondary?section(body,'副 API 出图规则'):node('details',undefined,'miao-section');
-        if(!secondary){
+        if(!secondary&&!builtin){
             rules.append(node('summary','兼容预设出图规则'));
-            rules.append(node('p','使用插件绘图规则宏的自定义世界书或预设在这里调整。内置插件版请用「基础配置」和「世界书选开」。','miao-muted'));
+            rules.append(node('p','这里的设置供使用喵喵绘图规则宏的世界书或预设读取。','miao-muted'));
             body.append(rules);
         }
         const count=field(rules,'正文图张数',options.count.text,()=>{});
@@ -312,7 +323,7 @@ export function createResourcesView({
         }
 
 
-        const pack=section(body,'世界书与正则'),resourceStatus=node('p',undefined,'miao-notice');
+        const pack=section(body,'提示词与正则'),resourceStatus=node('p',undefined,'miao-notice');
         resourceStatus.setAttribute('role','status');pack.append(resourceStatus);
         const paintResources=()=>{
             const state=getResourceStatus();
@@ -328,9 +339,9 @@ export function createResourcesView({
             file.onchange=safe(async()=>{const selected=file.files[0];file.value='';if(selected)await withPromptLock(()=>load(selected));});
             action(tools,label,()=>file.click());
         };
-        upload('导入世界书',installWorld);
+        if(selected==='custom')upload('导入世界书',async file=>{await installWorld(file);render();});
         upload('导入正则',async file=>installRegex(JSON.parse(await file.text())));
-        if(!secondary){
+        if(builtin){
             worldMacrosView=createResourceMacrosView({read:readWorldMacroSettings,save:saveWorldMacroSettings,onError});
             body.append(worldMacrosView.element);
             body.append(createWorldOptionsView({read:readWorldOptions,save:saveWorldOptions,onError}).element);

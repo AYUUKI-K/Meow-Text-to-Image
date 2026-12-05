@@ -18,7 +18,21 @@ export function createResourceUpdater({settings,localBase,fetchImpl=fetch,now=Da
         if(!response.ok)throw Error(`资源读取失败：HTTP ${response.status}`);
         const text=await response.text();if(text.length>2*1024*1024)throw Error('资源文件过大');return text;
     };
+    async function verifiedWorld(manifest,text){
+        if(typeof text!=='string'||text.length>2*1024*1024||await sha256(text.replace(/\r\n/g,'\n'))!==manifest.worldSHA256)throw Error('内嵌提示词校验失败');
+        return JSON.parse(text);
+    }
     return {
+        async loadBuiltinWorld(){
+            const cached=settings.cachedDrawingResource;
+            if(cached?.manifest?.revision>BUNDLED_RESOURCES.revision){
+                try{
+                    const manifest=validateResourceManifest(cached.manifest);
+                    return await verifiedWorld(manifest,cached.world);
+                }catch{/* Read the copy bundled with this plugin instead. */}
+            }
+            return verifiedWorld(BUNDLED_RESOURCES,await read('assets/worldbook.json?v='+BUNDLED_RESOURCES.worldSHA256,false));
+        },
         snapshot,
         changed(){publish();},
         check(force=false){

@@ -260,9 +260,9 @@ test('the secondary tag API sees only completed reply text and saves tags to the
                     personaLore:[{world:'[喵喵]文生图 2.2.3',comment:'彩蛋[选开]',content:'old optional instruction'}]});
                 const main=createLore(),builtin=createLore(),secondary=createLore();
                 const promptMode=p.settings.promptConfig.mode;
-                p.settings.tagSource='main';p.settings.promptConfig.mode='external';
+                p.settings.tagSource='custom';p.settings.customDrawingWorld=header.world;
                 await p.emit('WORLDINFO_ENTRIES_LOADED',main);
-                p.settings.promptConfig.mode='builtin';
+                p.settings.tagSource='builtin';
                 await p.emit('WORLDINFO_ENTRIES_LOADED',builtin);
                 p.settings.tagSource='secondary';p.settings.promptConfig.mode=promptMode;
                 await p.emit('WORLDINFO_ENTRIES_LOADED',secondary);
@@ -275,7 +275,7 @@ test('the secondary tag API sees only completed reply text and saves tags to the
             await page.waitForTimeout(180);
             assert.equal(requests.length,0);
             assert.equal(await page.evaluate(()=>window.preview.calls.length),0);
-            assert.deepEqual(await page.evaluate(()=>window.preview.worldEntryCounts),[[1,2,1,1],[1,2,1,1],[0,0,1,0]]);
+            assert.deepEqual(await page.evaluate(()=>window.preview.worldEntryCounts),[[0,2,1,0],[2,0,1,0],[0,0,1,0]]);
             await page.evaluate(()=>window.preview.emit('GENERATION_ENDED',4));
             await page.waitForTimeout(100);
             assert.equal(requests.length,0,'an early ENDED event must not send a streaming draft');
@@ -818,8 +818,8 @@ test('manual secondary gestures extract the visible floor and only the image but
             assert.equal(requests.length,tagRequests,'redrawing an image must reuse its tag');
             await page.locator('#miao-nai-menu').click();
             await nav.getByRole('button',{name:'资源',exact:true}).click();
-            await page.getByRole('combobox',{name:'来源',exact:true}).selectOption('external');
-            await page.waitForFunction(()=>window.preview.settings.tagSource==='main'&&!document.querySelector('#chat .miao-secondary-feedback'));
+            await page.getByRole('combobox',{name:'来源',exact:true}).selectOption('builtin');
+            await page.waitForFunction(()=>window.preview.settings.tagSource==='builtin'&&!document.querySelector('#chat .miao-secondary-feedback'));
             await page.close();
         }
     }finally{await browser?.close();server.kill();}

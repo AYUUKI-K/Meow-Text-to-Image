@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {homedir} from 'node:os';
-import {BUNDLED_RESOURCES,WORLD_NAME} from '../src/resources/resources.js';
+import {BUNDLED_RESOURCES} from '../src/resources/resources.js';
 const require=createRequire(import.meta.url);
 async function browserRuntime(){
  try{return require('playwright');}catch{}
@@ -33,65 +33,15 @@ test('actual extension startup, navigation, resource updates, source rollback an
  await nav.getByRole('button',{name:'收藏',exact:true}).click();
  await nav.getByRole('button',{name:'资源',exact:true}).click();
  const source=page.getByRole('combobox',{name:'来源',exact:true});
- assert.equal(await source.inputValue(),'external');assert.deepEqual(await source.locator('option').evaluateAll(nodes=>nodes.map(node=>node.value)),['external','secondary']);
- assert.deepEqual(await source.locator('option').allTextContents(),['主API（世界书）','副API']);
- assert.match(await page.locator('#miao-prompt-source-help').textContent(),/酒馆当前的聊天模型在回复里一起写绘图提示词/);
- assert.deepEqual(await page.locator('.miao-panel-body h3').allTextContents(),['提示词来源','捕捉标签','世界书与正则','基础配置','世界书选开']);
+ assert.equal(await source.inputValue(),'builtin');
+ assert.deepEqual(await source.locator('option').allTextContents(),['主API（内嵌提示词）','主API（自定义提示词）','副API']);
+ assert.deepEqual(await page.locator('.miao-panel-body h3').allTextContents(),['提示词来源','捕捉标签','提示词与正则','基础配置','内嵌提示词选开']);
  assert.equal(await page.getByRole('textbox',{name:'正文图张数',exact:true}).count(),0);
- assert.equal(await page.getByText('兼容预设出图规则',{exact:true}).isVisible(),true);
  assert.equal(await page.locator('.miao-prompt-tree').count(),0);
- const previousWorld='[喵喵]文生图 2.2.3',currentWorld=WORLD_NAME;
- await page.evaluate(async previousWorld=>{
-  const p=window.preview;
-  p.worlds[previousWorld]={entries:{
-   1:{uid:1,comment:'tag头',content:'{{setvar::人格::PRESERVED_FIXTURE}}'},
-   4:{uid:4,comment:'彩蛋[选开]',content:'old',disable:true,constant:false},
-  }};
-  p.selectedWorlds.push(previousWorld);
-  p.settings.world=previousWorld;
-  p.settings.resourceRevision=0;
-  p.context.chatMetadata={world_info:previousWorld};
-  p.context.saveMetadata=async()=>{p.resourceMetadataSaves=(p.resourceMetadataSaves||0)+1;return !p.failResourceMetadataSave;};
-  const {updateWorldInfoList}=await import('/scripts/world-info.js');
-  await updateWorldInfoList();
- },previousWorld);
  await page.getByRole('button',{name:'检查资源更新',exact:true}).click();
  await page.getByRole('button',{name:'更新资源',exact:true}).click();
  await page.waitForFunction(revision=>window.preview.settings.resourceRevision===revision,BUNDLED_RESOURCES.revision);
- const migrated=await page.evaluate(()=>{
-  const p=window.preview,write=p.worldWrites.at(-1),entries=Object.values(write.data.entries);
-  return {name:write.name,selection:p.displayedWorldSelection,savedSelection:p.worldInfo.globalSelect,
-   chatWorld:p.context.chatMetadata.world_info,header:entries.find(entry=>entry.comment==='tag头').content,
-   eggDisabled:entries.find(entry=>entry.comment==='彩蛋[选开]').disable};
- });
- assert.equal(migrated.name,currentWorld);
- assert.deepEqual(migrated.selection,[currentWorld]);
- assert.deepEqual(migrated.savedSelection,[currentWorld]);
- assert.equal(migrated.chatWorld,currentWorld);
- assert.match(migrated.header,/\{\{setvar::人格::PRESERVED_FIXTURE\}\}/);
- assert.equal(migrated.eggDisabled,true);
- const danglingAlias=await page.evaluate(async previousWorld=>{
-  const p=window.preview,before=p.resourceMetadataSaves;
-  p.settings.worldAliases[previousWorld]='Missing fixture world';
-  p.context.chatMetadata.world_info=previousWorld;
-  await p.emit('CHAT_CHANGED');
-  await new Promise(resolve=>setTimeout(resolve,40));
-  return {world:p.context.chatMetadata.world_info,saves:p.resourceMetadataSaves-before};
- },previousWorld);
- assert.deepEqual(danglingAlias,{world:previousWorld,saves:0});
- const indexedImage='/user/images/miao-nai/miao-1792737847716.png';
- await page.evaluate(async({previousWorld,currentWorld,indexedImage})=>{
-  const p=window.preview;
-  p.settings.worldAliases[previousWorld]=currentWorld;
-  p.failResourceMetadataSave=true;
-  const {writeSwipeImage}=await import('/scripts/extensions/third-party/test/src/chat/swipe-history.js');
-  writeSwipeImage(p.chat[0],0,'resource-fixture',{url:indexedImage,archive:{cardId:'card:resource-fixture.png',cardName:'Resource fixture'}});
-  await p.emit('CHAT_CHANGED');
- },{previousWorld,currentWorld,indexedImage});
- await page.waitForFunction(url=>window.preview.settings.imageArchive[url],indexedImage);
- assert.equal(await page.evaluate(()=>window.preview.context.chatMetadata.world_info),previousWorld);
- await page.locator('dialog[open]:not(.miao-settings-dialog) .popup-controls button').click();
- // Capture and world macros should be saved when leaving the main API mode.
+ assert.deepEqual(await page.evaluate(()=>window.preview.worldWrites??[]),[]);
  const start=page.getByRole('textbox',{name:'起始标签',exact:true});
  const persona=page.getByRole('textbox',{name:'人格（setvar）',exact:true});
  await persona.fill('{{user}} FIXTURE_PERSONA');
@@ -100,14 +50,14 @@ test('actual extension startup, navigation, resource updates, source rollback an
  await source.selectOption('secondary');
  const errorPopup=page.locator('dialog[open]:not(.miao-settings-dialog)');
  await errorPopup.waitFor();
- assert.equal(await source.inputValue(),'external');
+ assert.equal(await source.inputValue(),'builtin');
  assert.equal(await page.evaluate(()=>window.preview.settings.startTag),'custom###');
  await page.evaluate(()=>window.preview.failSettingsSave=false);
  await errorPopup.locator('.popup-controls button').click();
  await source.selectOption('secondary');
  await page.getByRole('textbox',{name:'副API 地址',exact:true}).waitFor();
  assert.equal(await page.getByRole('heading',{name:'副 API 出图规则',exact:true}).count(),1);
- assert.equal(await page.getByRole('heading',{name:'世界书选开',exact:true}).count(),0);
+ assert.equal(await page.getByRole('heading',{name:'内嵌提示词选开',exact:true}).count(),0);
  assert.match(await page.locator('#miao-prompt-source-help').textContent(),/酒馆写完正文后，另一个接口/);
  assert.equal(await page.evaluate(()=>window.preview.settings.tagSource),'secondary');
  assert.equal(await start.inputValue(),'custom###');
@@ -117,23 +67,35 @@ test('actual extension startup, navigation, resource updates, source rollback an
   ['手动生图','回复后自动生图']);
  assert.ok(await page.getByText(/三击悬浮球.*再点「生成插图」/).isVisible());
  await nav.getByRole('button',{name:'资源',exact:true}).click();
- await page.evaluate(()=>{window.preview.selectedWorlds.splice(0);window.preview.worldInfo.globalSelect=[];});
- await source.selectOption('external');
+ const customWorld='自定义绘图书';
+ await page.evaluate(async name=>{
+  window.preview.worlds[name]={entries:{0:{uid:0,comment:'自定义绘图',content:'CUSTOM_WORLD_FIXTURE',constant:true}}};
+  await (await import('/scripts/world-info.js')).updateWorldInfoList();
+ },customWorld);
+ await source.selectOption('custom');
+ await page.getByRole('combobox',{name:'绘图世界书',exact:true}).selectOption(customWorld);
+ await page.waitForFunction(name=>window.preview.settings.customDrawingWorld===name,customWorld);
+ const inject=()=>page.evaluate(async()=>{
+  const globalLore=[{world:'背景书',comment:'背景',content:'KEEP_LORE'}];
+  await window.preview.emit('WORLDINFO_ENTRIES_LOADED',{globalLore,characterLore:[],chatLore:[],personaLore:[]});
+  return globalLore;
+ });
+ assert.deepEqual((await inject()).map(entry=>entry.content),['KEEP_LORE','CUSTOM_WORLD_FIXTURE']);
+ await source.selectOption('secondary');
+ await page.getByRole('textbox',{name:'副API 地址',exact:true}).waitFor();
+ assert.deepEqual((await inject()).map(entry=>entry.content),['KEEP_LORE']);
+ await source.selectOption('builtin');
  await persona.waitFor();
- assert.deepEqual(await page.evaluate(()=>window.preview.worldInfo.globalSelect),[currentWorld]);
- const frameStates=await page.evaluate(async name=>{
-  const p=window.preview;
-  const selected=p.settings.profiles[p.settings.active],results=[];
-  for(const autoSize of [false,true,false]){
-   selected.autoSize=autoSize;
-   const globalLore=Object.values(p.worlds[name].entries).map(entry=>({...entry,world:name}));
-   await p.emit('WORLDINFO_ENTRIES_LOADED',{globalLore,characterLore:[],chatLore:[],personaLore:[]});
-   results.push([globalLore.some(entry=>entry.comment==='自适应画幅[选开]'),
-    globalLore.find(entry=>entry.comment==='主体').content.includes('[[miao-size:landscape]]')]);
-  }
-  return results;
- },currentWorld);
- assert.deepEqual(frameStates,[[false,false],[true,true],[false,false]]);
+ const frameStates=[];
+ for(const autoSize of [false,true,false]){
+  await page.evaluate(value=>{const p=window.preview;p.settings.profiles[p.settings.active].autoSize=value;},autoSize);
+  const lore=await inject(),main=lore.find(entry=>entry.comment==='主体').content;
+  assert.match(main,/FIXTURE_PERSONA/);
+  assert.match(main,/custom###/);
+  frameStates.push(main.includes('[[miao-size:landscape]]'));
+ }
+ assert.deepEqual(frameStates,[false,true,false]);
+ assert.deepEqual(await page.evaluate(()=>window.preview.worldInfo.globalSelect),[]);
  assert.equal(await persona.inputValue(),'{{user}} FIXTURE_PERSONA');
  assert.equal(await start.inputValue(),'custom###');
  assert.equal(await page.evaluate(()=>window.preview.injections),undefined);
@@ -145,10 +107,9 @@ test('actual extension startup, navigation, resource updates, source rollback an
   await historical.goto(url+'/?settings-smoke&'+variant+host);
   await historical.locator('#miao-nai-menu').click();
   await historical.locator('.miao-overview:visible, .miao-tabs:visible').getByRole('button',{name:'资源',exact:true}).click();
-  assert.equal(await historical.getByRole('combobox',{name:'来源',exact:true}).inputValue(),'external');
+  assert.equal(await historical.getByRole('combobox',{name:'来源',exact:true}).inputValue(),'builtin');
   assert.equal(await historical.locator('.miao-prompt-tree').count(),0);
   assert.equal(await historical.evaluate(()=>window.preview.injections),undefined);
-  await historical.getByText('兼容预设出图规则',{exact:true}).click();
   const config=await historical.evaluate(()=>window.preview.settings.promptConfig);
   assert.equal(config.mode,'external');
   if(variant.startsWith('prompt-v1')){
@@ -157,18 +118,22 @@ test('actual extension startup, navigation, resource updates, source rollback an
   }else{
    assert.deepEqual(config.params,{persona:'V2_FIXTURE',count:'3',eggMarker:'/fixture_marker',target:'User'});
    assert.equal(config.textOverridesById.composition.body,'V2_KEPT_COMPOSITION');
-   assert.equal(await historical.getByRole('switch',{name:'启用彩蛋任务',exact:true}).isChecked(),false);
   }
   if(variant.endsWith('save-fail')){
    assert.ok(await historical.evaluate(()=>window.miaoTestToasts.some(n=>n.message.includes('迁移或保存失败'))));
    await historical.evaluate(()=>window.preview.failSettingsSave=false);
   }
+  await historical.getByRole('combobox',{name:'来源',exact:true}).selectOption('custom');
+  await historical.getByText('兼容预设出图规则',{exact:true}).click();
+  if(variant.startsWith('prompt-v2'))assert.equal(await historical.getByRole('switch',{name:'启用彩蛋任务',exact:true}).isChecked(),false);
   const count=historical.getByRole('textbox',{name:'正文图张数',exact:true});
   await count.fill('4~6');await count.blur();
   await historical.waitForFunction(()=>{const config=JSON.parse(sessionStorage.getItem('miao-preview-prompt-state'));return (config?.params?.count??config?.fixed?.张数)==='4~6';});
   await historical.reload();
+  await historical.evaluate(()=>window.preview.failSettingsSave=false);
   await historical.locator('#miao-nai-menu').click();
   await historical.locator('.miao-overview:visible, .miao-tabs:visible').getByRole('button',{name:'资源',exact:true}).click();
+  await historical.getByRole('combobox',{name:'来源',exact:true}).selectOption('custom');
   await historical.getByText('兼容预设出图规则',{exact:true}).click();
   assert.equal(await count.inputValue(),'4~6');
   assert.equal(await historical.evaluate(()=>window.preview.injections),undefined);
@@ -202,7 +167,7 @@ test('external preset output generates from its chat cards through a custom Nove
    await page.goto(url+'/?settings-smoke'+tt);
    await page.locator('#miao-nai-menu').click();
    await page.locator('.miao-overview:visible, .miao-tabs:visible').getByRole('button',{name:'资源',exact:true}).click();
-   assert.equal(await page.getByRole('combobox',{name:'来源',exact:true}).inputValue(),'external');
+   assert.equal(await page.getByRole('combobox',{name:'来源',exact:true}).inputValue(),'builtin');
    await page.locator('.miao-overview:visible, .miao-tabs:visible').getByRole('button',{name:'生成',exact:true}).click();
    await page.getByRole('combobox',{name:'连接方式',exact:true}).selectOption('custom');
    await page.getByRole('textbox',{name:'自定义 API 地址',exact:true}).fill(endpoint);

@@ -1,6 +1,6 @@
 import {bindButtonPress} from './button-press.js';
 const node=(tag,text,cls)=>{const item=document.createElement(tag);if(text!==undefined)item.textContent=text;if(cls)item.className=cls;return item;};
-const hints={人格:'填写预设中的人格名称，例如 ELLA。',对象:'填写对话对象称呼，例如 User。历史酒馆宏值可保留，但插件不解析。',彩蛋标签:'填写触发彩蛋的位置标记，例如 /meow_FM。',cot_xml:'填写预设的思考标签名称，例如 star_cot，不带尖括号。',张数:'填写希望生成的图片数量，例如 2~3。'};
+const hints={人格:'填写预设中的人格名称，例如 ELLA。',对象:'填写对话对象称呼，例如 User 或 {{user}}。',彩蛋标签:'填写触发彩蛋的位置标记，例如 /meow_FM。',cot_xml:'填写预设的思考标签名称，例如 star_cot，不带尖括号。',张数:'填写希望生成的图片数量，例如 2~3。'};
 export function createResourceMacrosView({read,save,onError}){
     const root=node('section',undefined,'miao-section'),status=node('p','正在读取基础配置…','miao-muted'),fields=node('div'),actions=node('div',undefined,'miao-actions');
     root.append(node('h3','基础配置'),status,fields,actions);
@@ -12,7 +12,7 @@ export function createResourceMacrosView({read,save,onError}){
         const values=Object.fromEntries(controls.map(({macro,input})=>[macro.id,input.value]));
         if(!snapshot.macros.some(macro=>values[macro.id]!==macro.value))return;
         busy=true;lock();
-        saving=(async()=>{try{snapshot=await save(snapshot,values);status.textContent='已保存到世界书。';paint();}finally{busy=false;saving=null;lock();}})();return saving;
+        saving=(async()=>{try{snapshot=await save(snapshot,values);status.textContent='已保存。';paint();}finally{busy=false;saving=null;lock();}})();return saving;
     };
     const saveButton=button('保存酒馆宏',commit),reload=button('重新读取配置',async()=>{snapshot=null;status.textContent='正在读取基础配置…';snapshot=await read();paint();});
     function lock(){saveButton.disabled=busy||!snapshot?.macros.length;reload.disabled=busy;for(const {input} of controls)input.disabled=busy;}

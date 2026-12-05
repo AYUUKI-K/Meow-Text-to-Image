@@ -5,6 +5,7 @@ export const BUNDLED_RESOURCES={"schema":1,"version":"2.3.0-1201","revision":202
 export const RESOURCE_VERSION=BUNDLED_RESOURCES.version;
 export const WORLD_NAME=BUNDLED_RESOURCES.worldName;
 export const frameEntryTitle='自适应画幅[选开]';
+export const builtinDrawingWorld='miao-nai:builtin-drawing';
 const drawingEntryTitles=new Set([...Object.values(promptTemplates).map(entry=>entry.comment),'使用说明',frameEntryTitle]);
 const drawingWorldName=/^(?:\[喵喵\]\s*文生图|喵喵文生图)(?:[\s_.（(-]|$)/;
 const worldEntryTitle=entry=>String(entry?.comment??'').trim();
@@ -45,7 +46,7 @@ function drawingEntryMarker(entry) {
         text.includes('{{setvar::张数::')&&text.includes('{{setvar::彩蛋标签::');
 }
 
-export function filterDrawingWorldEntries(lists, configuredWorld) {
+export function filterDrawingWorldEntries(lists, configuredWorld,{keepWorld,hideWorld}={}) {
     const drawingWorlds=new Set();
     for(const entries of lists){
         if(!Array.isArray(entries))continue;
@@ -55,8 +56,13 @@ export function filterDrawingWorldEntries(lists, configuredWorld) {
             }
         }
     }
-    return lists.map(entries=>Array.isArray(entries)?entries.filter(entry=>!drawingEntryMarker(entry)&&
-        !(drawingWorlds.has(entry?.world)&&drawingEntryTitles.has(worldEntryTitle(entry)))):entries);
+    return lists.map(entries=>Array.isArray(entries)?entries.filter(entry=>{
+        const name=entry?.world;
+        if(name===builtinDrawingWorld)return false;
+        if(name&&name===keepWorld)return true;
+        if(name&&name===hideWorld)return false;
+        return !drawingEntryMarker(entry)&&!(drawingWorlds.has(name)&&drawingEntryTitles.has(worldEntryTitle(entry)));
+    }):entries);
 }
 
 const validEntries=book=>book&&book.entries&&typeof book.entries==='object'&&!Array.isArray(book.entries)&&Object.values(book.entries).every(entry=>entry&&typeof entry==='object'&&!Array.isArray(entry));

@@ -24,6 +24,8 @@ publicFiles.add('src/chat/chat-image-rendering.js');
 publicFiles.add('src/chat/image-task-target.js');
 publicFiles.add('src/generation/image-submission.js');
 publicFiles.add('src/resources/tavern-resources.js');
+publicFiles.add('src/resources/builtin-drawing.js');
+publicFiles.add('src/resources/legacy-drawing-worlds.js');
 publicFiles.add('src/ui/interface-icons.js');
 publicFiles.add('src/ui/dialog-navigation.js');
 publicFiles.add('src/ui/resources-view.js');
@@ -68,6 +70,7 @@ chat.splice(0,chat.length,{name:'Other floor',mes:'image###other floor###',miao_
 }
 if(new URL(location.href).searchParams.has('export-update'))chat.splice(0,chat.length,{name:'Export preview',mes:'image###scene###',miao_nai_image_swipes:{0:{'body:0:scene':{url:'/user/images/miao-nai/miao-1792737847709.png',request:{width:1216,height:832,prompt:'saved prompt'},profileName:'A'}}}});
 export const extension_settings={miao_nai_image:{enabled:true,mode:'manual',theme:'light',folder:'miao-nai',folders:['miao-nai'],pattern:'image###([\\\\s\\\\S]*?)###',profiles:[{...defaults,name:'A',positive:'a style',steps:20},{...defaults,name:'B',positive:'b style',steps:28}],active:0,installed:true,retryQueue:false,vibeLibrary:[{id:'00000000-0000-0000-0000-000000000001',name:'测试氛围',hasImage:false,variants:[{model:'v4-5full',key:'hash',information:0.7}]}]}};
+Object.assign(extension_settings.miao_nai_image,window.miaoFixtureDrawingSettings);
 if(new URL(location.href).searchParams.has('lan-retry'))delete extension_settings.miao_nai_image.retryQueue;
 if(new URL(location.href).searchParams.has('key-reload'))Object.assign(extension_settings.miao_nai_image,JSON.parse(sessionStorage.getItem('miao-preview-key-state')||'{}'));
 if(new URL(location.href).searchParams.has('key-update'))Object.assign(extension_settings.miao_nai_image,JSON.parse(sessionStorage.getItem('miao-preview-update-state')||'{}'));
@@ -355,16 +358,20 @@ const action=text=>[...document.querySelectorAll('.miao-button')].find(button=>b
 const set=(input,value)=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
 document.getElementById('miao-nai-menu').click();await settle(()=>document.querySelector('.miao-settings'));
 if(getComputedStyle(document.querySelector('.miao-tabs')).display==='none'){document.querySelector('.miao-drawer-back').click();document.querySelector('.miao-overview-row[aria-label="资源"]').click();}else [...document.querySelectorAll('.miao-tabs button')].find(button=>button.textContent==='资源').click();
-action('更新资源').click();await settle(()=>field('人格'));const world=p.settings.world;
-check(field('人格').value==='ELLA'&&field('对象').value==='User'&&field('cot_xml').value==='star_cot','资源面板读取实际 tag头 的酒馆宏');
-set(field('人格'),'我的人格');set(field('对象'),'{{user}}');action('保存酒馆宏').click();await settle(()=>[...document.querySelectorAll('p')].some(item=>item.textContent.includes('已保存到')));
-const {worldMacros}=await import('${prefix}src/resources/world-macros.js');const values=()=>Object.fromEntries(worldMacros(p.worlds[world]).filter(item=>item.scope==='setvar').map(item=>[item.name,item.value]));
-check(values().人格==='我的人格'&&values().对象==='{{user}}'&&p.calls.length===0,'保存只写世界书原文，嵌套宏不执行，也不触发生图');
-action('重新读取酒馆宏').click();await settle(()=>field('人格')?.value==='我的人格');check(field('对象').value==='{{user}}','重新读取恢复已保存的宏值');
-action('更新资源').click();await settle(()=>field('人格')?.value==='我的人格'&&!action('更新资源').disabled);check(values().人格==='我的人格'&&values().对象==='{{user}}','再次更新内置资源保留用户自定义宏');
-const previous=JSON.stringify(p.worlds[world]);set(field('人格'),'失败不覆盖');p.failWorldWrite=true;const errors=miaoTestToasts.length;action('保存酒馆宏').click();await settle(()=>window.__TAURITAVERN__?miaoTestToasts.length>errors:document.querySelectorAll('dialog[open]').length>1);check(JSON.stringify(p.worlds[world])===previous&&field('人格').value==='失败不覆盖','接口保存失败不修改世界书，面板保留输入供重试');p.failWorldWrite=false;
-if(!window.__TAURITAVERN__)document.querySelector('dialog[open]:last-of-type .popup-controls button').click();action('保存酒馆宏').click();await settle(()=>values().人格==='失败不覆盖');check(p.calls.length===0,'失败后可重试，不请求 NAI');
-set(field('人格'),'我的人格');action('保存酒馆宏').click();await settle(()=>values().人格==='我的人格');
+await settle(()=>field('人格'));
+check(field('人格').value==='ELLA'&&field('对象').value==='User'&&field('cot_xml').value==='star_cot','资源面板读取内嵌提示词的基础配置');
+const values=()=>Object.fromEntries(Object.entries(p.settings.builtinDrawing?.macros??{}).map(([key,value])=>[JSON.parse(key)[1],value]));
+set(field('人格'),'我的人格');set(field('对象'),'{{user}}');action('保存酒馆宏').click();await settle(()=>values().人格==='我的人格');
+check(values().对象==='{{user}}'&&p.calls.length===0&&!p.worldWrites?.length,'仅保存插件配置，嵌套宏留到酒馆发送请求时展开');
+action('重新读取配置').click();await settle(()=>field('人格')?.value==='我的人格');check(field('对象').value==='{{user}}','重新读取恢复已保存的宏值');
+action('更新资源').click();await settle(()=>field('人格')?.value==='我的人格'&&!action('更新资源').disabled);
+check(values().人格==='我的人格'&&values().对象==='{{user}}','更新内嵌资源保留用户自定义宏');
+const previous=JSON.stringify(p.settings.builtinDrawing);set(field('人格'),'失败不覆盖');p.failSettingsSave=true;const errors=miaoTestToasts.length;action('保存酒馆宏').click();
+await settle(()=>window.__TAURITAVERN__?miaoTestToasts.length>errors:document.querySelectorAll('dialog[open]').length>1);
+check(JSON.stringify(p.settings.builtinDrawing)===previous&&field('人格').value==='失败不覆盖','保存失败时保留已存储的配置和待重试的输入');
+p.failSettingsSave=false;
+if(!window.__TAURITAVERN__)document.querySelector('dialog[open]:last-of-type .popup-controls button').click();
+action('保存酒馆宏').click();await settle(()=>values().人格==='失败不覆盖');check(p.calls.length===0,'配置保存不调用 NAI');
 }catch(error){results.push('FAIL '+error.stack);}document.getElementById('report').textContent=results.join(String.fromCharCode(10));
 if(new URL(location.href).searchParams.has('content-popup'))try{
 const settle=async fn=>{for(let i=0;i<60;i++){if(fn())return;await wait();}throw Error('content popup fixture timed out');};
@@ -852,41 +859,27 @@ set(control('NAI 模型'),'nai-diffusion-4-5-full','change');await wait();check(
 document.querySelector('[role=tablist] button:nth-child(2)').click();
 }catch(error){results.push('FAIL '+error.stack);}document.getElementById('report').textContent=results.join(String.fromCharCode(10));
 if(!window.miaoSkipLegacyPreview&&new URL(location.href).searchParams.has('resources')&&!new URL(location.href).searchParams.has('resource-macros'))try{
-const oldName='[喵喵]文生图 2.0',newName='[喵喵]文生图 2.2.2';check(miaoTestToasts.some(t=>t.message.includes('2.2.2 可更新')),'启动后通知世界书有新版');miaoTestToasts.find(t=>t.message.includes('2.2.2 可更新')).options.onclick();await wait();check(document.querySelector('.miao-settings').dataset.section==='resources','点击更新通知直接打开资源页');(document.querySelector('.miao-overview-row[aria-label="资源"]')||document.querySelector('.miao-tabs button:nth-child(4)')).click();await wait();
-const resourceError=()=>window.__TAURITAVERN__?miaoTestToasts.filter(t=>t.type==='error').at(-1)?.message:document.querySelector('dialog[open]:last-of-type pre')?.textContent;const closeResourceError=()=>{if(!window.__TAURITAVERN__)document.querySelector('dialog[open]:last-of-type .popup-controls button').click();};
-const update=()=>[...document.querySelectorAll('.miao-button')].find(button=>button.textContent==='更新资源');
-check(document.querySelector('[data-resource-entry]').dataset.resourceUpdate==='true'&&document.querySelector('.miao-notice').textContent.includes('2.2.2 可更新'),'资源入口和资源页显示新版提示');
-p.failLinks=true;update().click();await new Promise(resolve=>setTimeout(resolve,400));check(p.worlds[oldName]&&!p.worldDeletes?.length&&p.settings.resourceVersion===undefined&&resourceError().includes('绑定更新失败'),'角色绑定迁移失败保留旧世界书，不标记成功');closeResourceError();await wait();p.failLinks=false;
-p.failMetadataSave=true;update().click();await new Promise(resolve=>setTimeout(resolve,400));check(p.worlds[oldName]&&!p.worldDeletes?.length&&p.context.chatMetadata.world_info===oldName&&resourceError().includes('聊天世界书绑定保存失败'),'聊天绑定保存失败保留旧书并回退聊天绑定，支持再次保存');closeResourceError();await wait();p.failMetadataSave=false;
-p.failSettingsSave=true;update().click();await new Promise(resolve=>setTimeout(resolve,400));check(p.worlds[oldName]&&!p.worldDeletes?.length&&p.settings.resourceVersion===undefined&&resourceError().includes('保存失败'),'绑定未确认持久保存时不移除旧版世界书');closeResourceError();await wait();p.failSettingsSave=false;
-p.failWorldDelete=true;update().click();await new Promise(resolve=>setTimeout(resolve,400));check(p.worlds[oldName]&&p.settings.resourceVersion===undefined&&resourceError().includes('旧版世界书替换失败'),'旧版移除失败不标记资源成功，允许重试');closeResourceError();await wait();p.failWorldDelete=false;
-update().click();await new Promise(resolve=>setTimeout(resolve,400));
-const book=await (await nativeFetch('${prefix}assets/worldbook.json')).json(),rules=await (await nativeFetch('${prefix}assets/regex.json')).json();
-check(Object.keys(p.worlds).length===2&&!p.worlds[oldName]&&p.worlds[newName]&&p.settings.world===newName&&p.selectedWorlds.includes(newName)&&!p.selectedWorlds.includes(oldName),'旧 2.0 升级为唯一 2.2.2，名称和全局绑定同步更新');
-check(p.worlds[newName].entries[7].content===book.entries[0].content&&p.worlds[newName].entries[42].content==='用户自己的条目'&&Object.values(p.worlds[newName].entries).filter(entry=>entry.comment==='主体').length===1,'同标题覆盖，保留旧编号和用户其他条目，部分失败重试不丢数据');
-if(new URL(location.href).searchParams.has('both'))check(p.worlds[newName].entries[78]?.content==='保留 2.1 自定义','两版同时存在时也保留 2.1 自定义条目');
-if(new URL(location.href).searchParams.has('patch-old'))check(p.worlds[newName].entries[79]?.content==='保留 2.2.1 自定义'&&!p.worlds['[喵喵]文生图 2.2.1'],'合并旧 2.2.1 时保留用户条目，并移除旧版书名');
-check(p.worlds['其他世界书'].entries[0].content==='别动'&&p.worldCache.get(newName).entries[7].content===book.entries[0].content&&!p.worldCache.has(oldName),'无关世界书不变，旧缓存移除，新缓存为 2.2.2');
-check(p.characterWrites[0].data.extensions.world===newName&&p.context.characters[0].data.extensions.world===newName&&p.worldInfo.charLore[0].extraBooks.join('|')===newName+'|其他世界书'&&p.context.powerUserSettings.persona_description_lorebook===newName&&p.context.powerUserSettings.persona_descriptions.a.lorebook===newName&&p.context.chatMetadata.world_info===newName&&p.metadataSaves>0,'角色主书和附加书、Persona、当前聊天绑定迁移并保存');
-p.context.chatMetadata.world_info=oldName;const metadataBefore=p.metadataSaves;await p.emit('CHAT_LOADED');check(p.context.chatMetadata.world_info===newName&&p.metadataSaves===metadataBefore+1,'之后打开的旧聊天自动恢复为 2.2.2 绑定');
-check(p.regexScripts.length===5&&p.regexScripts[0].scriptName==='用户规则'&&rules.every(rule=>p.regexScripts.filter(item=>item.scriptName===rule.scriptName&&item.findRegex===rule.findRegex).length===1),'四份正则覆盖旧日期和重复副本，保留无关规则');
-check(p.settings.resourceVersion==='2.2.2-1026'&&document.querySelector('.miao-notice').textContent.includes(newName)&&!document.querySelector('.miao-notice').textContent.includes('2.0'),'更新完成显示 2.2.2，不再显示 2.0 旧名');
-const beforeRepeat=JSON.stringify({world:p.worlds,regex:p.regexScripts});update().click();await new Promise(resolve=>setTimeout(resolve,400));check(JSON.stringify({world:p.worlds,regex:p.regexScripts})===beforeRepeat,'重复更新不新增世界书、条目或正则副本');
-p.failWorldWrite=true;p.settings.resourceVersion='old';const writesBefore=p.worldWrites.length,savesBefore=p.settingsSaves;update().click();await wait();check(p.worldWrites.length===writesBefore&&p.settingsSaves===savesBefore&&p.settings.resourceVersion==='old'&&resourceError().includes('HTTP 500'),'世界书写入失败不保存设置、不标记资源成功');closeResourceError();await wait();p.failWorldWrite=false;
-p.failSettingsSave=true;update().click();await new Promise(resolve=>setTimeout(resolve,400));check(p.settings.resourceVersion==='old'&&resourceError().includes('保存失败'),'正则设置保存失败时回退版本标记');closeResourceError();await wait();p.failSettingsSave=false;update().click();await new Promise(resolve=>setTimeout(resolve,400));
-check(p.settings.resourceVersion==='2.2.2-1026'&&p.regexScripts.length===5,'失败后重试恢复且不产生重复资源');
-check(document.querySelector('[data-resource-entry]').dataset.resourceUpdate==='false'&&document.querySelector('.miao-notice').textContent.includes('资源已是最新'),'更新完成后移除提示，不需要刷新酒馆');
-const heights=[];for(const [i,label] of ['生成','配置','Vibe','资源','图库'].entries()){
-if(getComputedStyle(document.querySelector('.miao-tabs')).display==='none'){document.querySelector('.miao-drawer-back').click();document.querySelector('.miao-overview-row[aria-label="'+label+'"]').click();}else document.querySelectorAll('.miao-tabs>button')[i].click();await wait();const header=document.querySelector('.miao-header').getBoundingClientRect(),nav=document.querySelector('.miao-tabs').getBoundingClientRect();heights.push([header.height,nav.height]);}
-check(heights.every(([header,nav])=>header===58&&nav===heights[0][1]&&(nav===0||nav===45)),'五个分页切换时标题栏与导航高度一致，长短内容不影响顶部');
-if(getComputedStyle(document.querySelector('.miao-tabs')).display==='none'){document.querySelector('.miao-drawer-back').click();document.querySelector('.miao-overview-row[aria-label="资源"]').click();}else document.querySelectorAll('.miao-tabs>button')[3].click();
-const {sha256:hashResource}=await import('${prefix}src/platform/browser-crypto.js'),manifest=await(await nativeFetch('${prefix}assets/resource-manifest.json')).json();
-const nextBook=structuredClone(book);nextBook.entries[0].content+=' [remote update fixture]';p.remoteWorld=JSON.stringify(nextBook);p.remoteRegex=JSON.stringify(rules);p.remoteManifest={...manifest,revision:manifest.revision+1,version:'2.2.2-1026b',worldSHA256:await hashResource(p.remoteWorld),regexSHA256:await hashResource(p.remoteRegex)};
-[...document.querySelectorAll('.miao-button')].find(button=>button.textContent==='检查资源更新').click();await new Promise(resolve=>setTimeout(resolve,400));
-check(document.querySelector('[data-resource-entry]').dataset.resourceUpdate==='true'&&miaoTestToasts.filter(t=>t.message.includes('2.2.2 可更新')).length===2,'不刷新页面也能检测新发布的资源并再次通知');
-const validWorld=p.remoteWorld,beforeRemoteWrites=p.worldWrites.length;p.remoteWorld='corrupt';update().click();await new Promise(resolve=>setTimeout(resolve,400));
-check(p.worldWrites.length===beforeRemoteWrites&&p.settings.resourceVersion==='2.2.2-1026'&&resourceError().includes('校验失败'),'下载内容损坏时保留原世界书和版本，未写入任何条目');closeResourceError();await wait();p.remoteWorld=validWorld;
-update().click();await new Promise(resolve=>setTimeout(resolve,400));check(p.settings.resourceVersion==='2.2.2-1026b'&&Object.values(p.worlds[newName].entries).some(entry=>entry.content.includes('[remote update fixture]'))&&document.querySelector('[data-resource-entry]').dataset.resourceUpdate==='false','直接下载远端新版并覆盖成功，完成后提示消失，无需刷新酒馆');
+const oldName='[喵喵]文生图 2.0';
+const {sha256:hashResource}=await import('${prefix}src/platform/browser-crypto.js');
+const local=await(await nativeFetch('${prefix}assets/resource-manifest.json')).json();
+const previous=JSON.stringify(p.worlds);
+document.getElementById('miao-nai-menu').click();await wait();
+(document.querySelector('.miao-overview-row[aria-label="资源"]')||document.querySelector('.miao-tabs button:nth-child(4)')).click();await wait();
+const action=text=>[...document.querySelectorAll('.miao-button')].find(button=>button.textContent===text);
+const book=await(await nativeFetch('${prefix}assets/worldbook.json')).json();
+const rules=await(await nativeFetch('${prefix}assets/regex.json')).json();
+action('更新资源').click();await wait();
+check(p.settings.resourceVersion===local.version&&JSON.stringify(p.worlds)===previous&&p.selectedWorlds.includes(oldName),'更新资源保留用户世界书，只更新内嵌提示词和正则');
+const nextBook=structuredClone(book);nextBook.entries[0].content+=' [remote update fixture]';
+p.remoteWorld=JSON.stringify(nextBook);p.remoteRegex=JSON.stringify(rules);
+p.remoteManifest={...local,revision:local.revision+1,version:local.version+'b',worldSHA256:await hashResource(p.remoteWorld),regexSHA256:await hashResource(p.remoteRegex)};
+action('检查资源更新').click();await wait();
+check(document.querySelector('.miao-panel-body .miao-notice')?.textContent.includes('可更新'),'检测到可更新的内嵌提示词');
+action('更新资源').click();await wait();
+const globalLore=[];
+await p.emit('WORLDINFO_ENTRIES_LOADED',{globalLore,characterLore:[],chatLore:[],personaLore:[]});
+check(p.settings.resourceVersion===p.remoteManifest.version&&globalLore.some(entry=>entry.content.includes('[remote update fixture]')),'内嵌提示词下载更新后立即生效');
+check(JSON.stringify(p.worlds)===previous&&!p.worldWrites?.length&&!p.worldDeletes?.length,'资源更新未操作用户世界书文件');
 }catch(error){results.push('FAIL '+error.stack);}document.getElementById('report').textContent=results.join(String.fromCharCode(10));
 if(!new URL(location.href).searchParams.has('nai-presets')&&!new URL(location.href).searchParams.has('favorites')&&window.__TAURITAVERN__&&!new URL(location.href).searchParams.has('export-update')&&!new URL(location.href).searchParams.has('icon-update')&&!new URL(location.href).searchParams.has('chat-viewer')&&!new URL(location.href).searchParams.has('viewer-update')&&!new URL(location.href).searchParams.has('gallery-update')&&!new URL(location.href).searchParams.has('queue-timeout')&&!new URL(location.href).searchParams.has('content-popup')&&!new URL(location.href).searchParams.has('queue-network')&&!new URL(location.href).searchParams.has('samples-archives')&&!new URL(location.href).searchParams.has('resources')&&!new URL(location.href).searchParams.has('vibe-files')&&!new URL(location.href).searchParams.has('prompt-files')&&!new URL(location.href).searchParams.has('export-format')&&!new URL(location.href).searchParams.has('error-messages')&&!new URL(location.href).searchParams.has('touch-delete')&&!new URL(location.href).searchParams.has('lan-retry')&&!new URL(location.href).searchParams.has('viewer')&&!new URL(location.href).searchParams.has('deletions')&&!new URL(location.href).searchParams.has('quick-delete'))try{
 document.getElementById('miao-nai-menu').click();await wait();if(document.querySelector('.miao-overview-row[aria-label="生成"]'))document.querySelector('.miao-overview-row[aria-label="生成"]').click();await wait();
@@ -1006,7 +999,7 @@ else if(req.url==='/lib/showdown.js'&&process.env.MIAO_SHOWDOWN_PATH){body=await
 else if(req.url==='/lib/showdown.js'&&process.env.MIAO_ST_ROOT)body=await readFile(new URL('node_modules/showdown/dist/showdown.js','file:///'+process.env.MIAO_ST_ROOT.replaceAll('\\','/').replace(/\/$/,'')+'/'));
 else if(req.url.startsWith('/fixture-image/')){const size=req.url.includes('landscape')?[1216,832]:req.url.includes('portrait')?[832,1216]:[1024,1024];body='<svg xmlns="http://www.w3.org/2000/svg" width="'+size[0]+'" height="'+size[1]+'" viewBox="0 0 '+size.join(' ')+'"><rect width="100%" height="100%" fill="#253b55"/><rect x="24" y="24" width="'+(size[0]-48)+'" height="'+(size[1]-48)+'" rx="8" fill="#314d6b" stroke="#94adc7" stroke-width="2"/><path d="M24 '+(size[1]*.75)+' L'+(size[0]*.38)+' '+(size[1]*.4)+' L'+(size[0]*.62)+' '+(size[1]*.68)+' L'+(size[0]*.8)+' '+(size[1]*.5)+' L'+(size[0]-24)+' '+(size[1]*.75)+'" fill="none" stroke="#7895b4" stroke-width="4"/><text x="50%" y="30%" text-anchor="middle" font-family="sans-serif" font-size="36" fill="#e6edf5">'+size.join(' × ')+'</text></svg>';type='image/svg+xml';}
 else if(req.url==='/fixture-nai.zip'){body=fixtureZip();type='application/zip';}
-else if(req.url==='/scripts/world-info.js')body=`const legacy=new URL(location.href).searchParams.has('resources');const worlds=window.preview.worlds=legacy?{'[喵喵]文生图 2.0':{entries:{7:{uid:7,comment:'主体',content:'旧主体'},42:{uid:42,comment:'用户添加',content:'用户自己的条目'}}},'其他世界书':{entries:{0:{uid:0,comment:'无关',content:'别动'}}},...(new URL(location.href).searchParams.has('both')?{'[喵喵]文生图 2.1':{entries:{0:{uid:0,comment:'主体',content:'先前导入 2.1'},78:{uid:78,comment:'新版用户添加',content:'保留 2.1 自定义'}}}}:{})}:{};export const world_info=window.preview.worldInfo={globalSelect:legacy?['[喵喵]文生图 2.0']:[],charLore:legacy?[{name:'fixture',extraBooks:['[喵喵]文生图 2.0','其他世界书']}]:[]};if(new URL(location.href).searchParams.has('patch-old'))worlds['[喵喵]文生图 2.2.1']={entries:{79:{uid:79,comment:'补丁用户条目',content:'保留 2.2.1 自定义'}}};export const world_names=Object.keys(worlds),selected_world_info=window.preview.selectedWorlds=legacy?['[喵喵]文生图 2.0']:[];export const worldInfoCache=window.preview.worldCache=new Map(Object.entries(structuredClone(worlds)));export async function loadWorldInfo(name){const data=structuredClone(worldInfoCache.get(name)||worlds[name]||null);if(data)worldInfoCache.set(name,structuredClone(data));return data;}export async function updateWorldInfoList(){world_names.splice(0,world_names.length,...Object.keys(worlds));window.preview.displayedWorldSelection=world_names.filter(name=>selected_world_info.includes(name));}export function onWorldInfoChange(args,name){if(!selected_world_info.includes(name))selected_world_info.push(name);}export async function importWorldInfo(){}`;
+else if(req.url==='/scripts/world-info.js')body=`const legacy=new URL(location.href).searchParams.has('resources');const worlds=window.preview.worlds=legacy?{'[喵喵]文生图 2.0':{entries:{7:{uid:7,comment:'主体',content:'旧主体'},42:{uid:42,comment:'用户添加',content:'用户自己的条目'}}},'其他世界书':{entries:{0:{uid:0,comment:'无关',content:'别动'}}},...(new URL(location.href).searchParams.has('both')?{'[喵喵]文生图 2.1':{entries:{0:{uid:0,comment:'主体',content:'先前导入 2.1'},78:{uid:78,comment:'新版用户添加',content:'保留 2.1 自定义'}}}}:{})}:{};Object.assign(worlds,window.miaoFixtureWorlds);const initialSelection=window.miaoFixtureWorldSelection??(legacy?['[喵喵]文生图 2.0']:[]);export const world_info=window.preview.worldInfo={globalSelect:[...initialSelection],charLore:legacy?[{name:'fixture',extraBooks:['[喵喵]文生图 2.0','其他世界书']}]:[]};if(new URL(location.href).searchParams.has('patch-old'))worlds['[喵喵]文生图 2.2.1']={entries:{79:{uid:79,comment:'补丁用户条目',content:'保留 2.2.1 自定义'}}};export const world_names=Object.keys(worlds),selected_world_info=window.preview.selectedWorlds=[...initialSelection];export const worldInfoCache=window.preview.worldCache=new Map(Object.entries(structuredClone(worlds)));export async function loadWorldInfo(name){const data=structuredClone(worldInfoCache.get(name)||worlds[name]||null);if(data)worldInfoCache.set(name,structuredClone(data));return data;}export async function updateWorldInfoList(){world_names.splice(0,world_names.length,...Object.keys(worlds));window.preview.displayedWorldSelection=world_names.filter(name=>selected_world_info.includes(name));}export function onWorldInfoChange(args,name){if(!selected_world_info.includes(name))selected_world_info.push(name);}export async function importWorldInfo(){}`;
 else if(req.url==='/scripts/extensions/regex/engine.js')body=`export const SCRIPT_TYPES={GLOBAL:0};window.preview.regexScripts=new URL(location.href).searchParams.has('resources')?[{id:'user-rule',scriptName:'用户规则',findRegex:'untouched',replaceString:'ok'},{id:'changed-import-id',scriptName:'喵喵文生图1-去标签-0820',findRegex:'old',replaceString:''},{id:'old-copy',scriptName:'喵喵文生图1-去标签-1024',findRegex:'duplicate',replaceString:''},{id:'8407e6cf-4500-4cd9-9455-939aafdf7101',scriptName:'renamed-by-user',findRegex:'old think',replaceString:''}]:[];export function getScriptsByType(){return window.preview.regexScripts;}export async function saveScriptsByType(scripts){window.preview.regexScripts=scripts;}
 export const regex_placement={USER_INPUT:1,AI_OUTPUT:2};
 export function getRegexedString(raw,placement,{isPrompt,isMarkdown,depth}={}){

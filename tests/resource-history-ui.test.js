@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {homedir} from 'node:os';
-import {mkdir} from 'node:fs/promises';
+import {mkdir,readFile} from 'node:fs/promises';
 import {RESOURCE_VERSION,WORLD_NAME} from '../src/resources/resources.js';
 const require=createRequire(import.meta.url);
 
@@ -14,33 +14,48 @@ test('resource upgrade preserves persona/options; TT retention protects examples
   const url=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('隔离预览启动超时')),10000);server.stdout.on('data',data=>{const match=String(data).match(/http:\/\/[^\s]+/);if(match){clearTimeout(timer);resolve(match[0]);}});server.on('exit',()=>{clearTimeout(timer);reject(Error('隔离预览启动失败'));});});
   browser=await chromium.launch({channel:process.env.MIAO_BROWSER_CHANNEL||'chrome',headless:true});
   const page=await browser.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(url+'/?settings-smoke&resources');await page.locator('#miao-nai-menu').waitFor();
-  await page.evaluate(()=>{
-   const p=window.preview,book=p.worlds['[喵喵]文生图 2.0'];
-   Object.assign(book.entries,{55:{uid:55,comment:'tag头',content:'{{setvar::人格::KEPT_PERSONA}}\n{{setvar::对象::{{user}}}}\n{{setvar::cot_xml::custom_cot}}\n{{setvar::张数::4}}'},56:{uid:56,comment:'小标题[选开]',content:'old subtitle',disable:true,constant:true},57:{uid:57,comment:'bl[选一]',content:'old choice',disable:false,constant:true}});
-
-  });
-  await page.locator('#miao-nai-menu').click();await page.locator('.miao-overview').getByRole('button',{name:'资源',exact:true}).click();
+  const unchanged=JSON.parse(await readFile(new URL('../assets/worldbook.json',import.meta.url),'utf8'));
+  const editedName='[喵喵]文生图 2.0';
+  const edited=structuredClone(unchanged);
+  edited.entries[1].content=edited.entries[1].content.replace('::ELLA}}','::KEPT_PERSONA}}').replace('::User}}','::{{user}}}}').replace('::star_cot}}','::custom_cot}}').replace('::2~3}}','::4}}');
+  edited.entries[5].disable=true;
+  edited.entries[6].disable=true;
+  edited.entries[7].disable=false;
+  edited.entries[55]={uid:55,comment:'用户添加',content:'用户自己的条目'};
+  await page.addInitScript(({editedName,edited,name,unchanged})=>{
+   window.miaoFixtureDrawingSettings={world:editedName,worldAliases:{[name]:editedName},tagSource:'main'};
+   window.miaoFixtureWorlds={[editedName]:edited,[name]:unchanged};
+   window.miaoFixtureWorldSelection=[editedName,name];
+  },{editedName,edited,name:WORLD_NAME,unchanged});
+  await page.goto(url+'/?settings-smoke');await page.locator('#miao-nai-menu').waitFor();
+  const status=await page.evaluate(editedName=>({preserved:window.preview.worlds[editedName],deleted:window.preview.worldDeletes,selected:window.preview.selectedWorlds}),editedName);
+  assert.deepEqual(status.preserved,edited);
+  assert.deepEqual(status.deleted,[WORLD_NAME]);
+  assert.deepEqual(status.selected,[editedName]);
+  await page.locator('#miao-nai-menu').click();
+  await page.locator('.miao-overview').getByRole('button',{name:'资源',exact:true}).click();
+  const persona=page.getByRole('textbox',{name:'人格（setvar）',exact:true});
+  await persona.waitFor();
+  assert.equal(await persona.inputValue(),'KEPT_PERSONA');
+  assert.equal(await page.getByRole('textbox',{name:'对象（setvar）',exact:true}).inputValue(),'{{user}}');
+  assert.equal(await page.getByRole('textbox',{name:'cot_xml（setvar）',exact:true}).inputValue(),'custom_cot');
+  assert.equal(await page.getByRole('textbox',{name:'张数（setvar）',exact:true}).inputValue(),'4');
+  const title=page.getByRole('checkbox',{name:'小标题',exact:true});
+  assert.equal(await title.isChecked(),false);
+  const orientation=page.getByRole('combobox',{name:'世界书性向选项',exact:true});
+  assert.equal(await orientation.locator('option:checked').textContent(),'bl');
+  await title.check();
+  await page.waitForFunction(()=>!Object.hasOwn(window.preview.settings.builtinDrawing.options,'小标题[选开]'));
+  await persona.fill('NEW_PERSONA');
+  await page.getByRole('button',{name:'保存酒馆宏',exact:true}).click();
+  await page.waitForFunction(()=>Object.values(window.preview.settings.builtinDrawing.macros).includes('NEW_PERSONA'));
   await page.getByRole('button',{name:'更新资源',exact:true}).click();
-  try{await page.waitForFunction(version=>window.preview.settings.resourceVersion===version,RESOURCE_VERSION,{timeout:6000});}
-  catch(error){
-   const diagnostic=await page.evaluate(()=>({errors:[...document.querySelectorAll('.miao-error-view')].map(n=>n.textContent),toasts:window.miaoTestToasts,writes:window.preview.worldWrites?.length,resource:window.preview.settings.resourceVersion}));
-   throw Error('资源更新未完成：'+JSON.stringify(diagnostic));
-  }
-  const upgraded=await page.evaluate(world=>{
-   const p=window.preview,book=p.worlds[world],entry=name=>Object.values(book.entries).find(item=>item.comment===name);
-   return {header:entry('tag头').content,subtitle:entry('小标题[选开]').disable,bg:entry('bg[选一]').disable,bl:entry('bl[选一]').disable,user:entry('用户添加').content,selected:p.selectedWorlds,rules:p.regexScripts,egg:entry('彩蛋[选开]').content};
-  },WORLD_NAME);
-  for(const value of ['KEPT_PERSONA','{{user}}','custom_cot','::4}}'])assert.ok(upgraded.header.includes(value));assert.equal(upgraded.subtitle,true);assert.equal(upgraded.bl,false);assert.equal(upgraded.user,'用户自己的条目');
-  assert.deepEqual(upgraded.selected,[WORLD_NAME]);assert.equal(upgraded.rules.filter(rule=>rule.scriptName.includes('居中美化')).length,1);assert.ok(upgraded.rules.find(rule=>rule.scriptName.includes('居中美化')).replaceString.includes('font-size:0.82em'));
-  assert.match(upgraded.egg,/分镜与对白/);
-  assert.equal(upgraded.bg,true);
-  await page.getByRole('checkbox',{name:'小标题',exact:true}).check();await page.waitForFunction(world=>Object.values(window.preview.worlds[world].entries).find(entry=>entry.comment==='小标题[选开]').disable===false,WORLD_NAME);
-  const bg=await page.evaluate(world=>Object.entries(window.preview.worlds[world].entries).find(([,entry])=>entry.comment==='bg[选一]')[0],WORLD_NAME);await page.getByRole('combobox',{name:'世界书性向选项',exact:true}).selectOption(bg);
-  await page.waitForFunction(world=>Object.values(window.preview.worlds[world].entries).find(entry=>entry.comment==='bl[选一]').disable===true,WORLD_NAME);
-  const persona=page.getByRole('textbox',{name:'人格（setvar）',exact:true});await persona.fill('NEW_PERSONA');await page.getByRole('button',{name:'保存酒馆宏',exact:true}).click();await page.waitForFunction(world=>Object.values(window.preview.worlds[world].entries).find(entry=>entry.comment==='tag头').content.includes('NEW_PERSONA'),WORLD_NAME);
-  await page.getByRole('button',{name:'更新资源',exact:true}).click();await page.waitForFunction(()=>window.preview.worldWrites.length>=5);
-  assert.equal(await page.getByRole('textbox',{name:'人格（setvar）',exact:true}).inputValue(),'NEW_PERSONA');assert.equal(await page.getByRole('checkbox',{name:'小标题',exact:true}).isChecked(),true);
+  await page.waitForFunction(version=>window.preview.settings.resourceVersion===version,RESOURCE_VERSION);
+  await persona.waitFor();
+  assert.equal(await persona.inputValue(),'NEW_PERSONA');
+  assert.equal(await title.isChecked(),true);
+  assert.deepEqual(await page.evaluate(editedName=>window.preview.worlds[editedName],editedName),edited);
+  assert.deepEqual(await page.evaluate(()=>window.preview.worldWrites??[]),[]);
   assert.equal(await page.evaluate(()=>window.preview.calls.length),0);await page.close();
 
   const mobile=await browser.newPage();mobile.on('pageerror',error=>errors.push(error.message));

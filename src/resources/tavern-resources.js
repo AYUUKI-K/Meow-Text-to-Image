@@ -1,58 +1,63 @@
-import {bundledWorldTargets,bundledWorldVersion,frameEntryTitle,standaloneWorld,mergeRegexRules,mergeWorldEntries,migrateWorldBindings,validateRegexRules,validateWorldBook} from './resources.js';
+import {BUNDLED_RESOURCES,bindWorldFrame,filterDrawingWorldEntries,frameEntryTitle,mergeRegexRules,validateRegexRules,validateWorldBook} from './resources.js';
+import {builtinBook,builtinDrawingEntries,builtinOutputOptions,builtinPreferences,migrateBuiltinPreferences} from './builtin-drawing.js';
+import {drawingSource,isUnmodifiedLegacyBook,legacyBookInUse,legacyDrawingNames} from './legacy-drawing-worlds.js';
 import {patchWorldMacros,worldMacros} from './world-macros.js';
 import {patchWorldOptions,worldOptions} from './world-options.js';
 import {hostFetch} from '../platform/host-fetch.js';
 import {checkedFetch} from '../platform/request-errors.js';
 
-export function createTavernResources({settings,worlds,regex,context,updater,save,persist,fetchImpl=hostFetch,
-    onWorldChanged=()=>{},onCharacterWorldChanged=()=>{},onPackApplied=()=>{}}){
-    let writes=Promise.resolve(),installing;
-    // The host only accepts full books. Serialize from the read through the
-    // write so two settings panels cannot replace each other's changes.
-    function writeSerially(run){
+export function createTavernResources({settings,worlds,regex,context,updater,persist,fetchImpl=hostFetch,
+    isCurrentUser=()=>true,isWorldBeingEdited=()=>false,onWorldChanged=()=>{},onPackApplied=()=>{}}){
+    let writes=Promise.resolve(),installing,template,loading,cleanupDone=false;
+    const inOrder=run=>{
         const job=writes.then(run);
         writes=job.catch(()=>{});
         return job;
+    };
+    const assertUser=()=>{if(!isCurrentUser())throw Error('酒馆用户已切换，请刷新页面');};
+    async function bundledTemplate(){
+        if(template)return template;
+        loading??=updater.loadBuiltinWorld().then(book=>{
+            validateWorldBook(book);
+            return template??=book;
+        }).finally(()=>{loading=null;});
+        return loading;
     }
-    const worldName=()=>[settings.world,...bundledWorldTargets(worlds.world_names,settings.world)]
-        .find(name=>name&&!standaloneWorld(name)&&worlds.world_names.includes(name));
-
-    async function readWorldBook(world=worldName()){
-        if(!world)return {world:'',book:{entries:{}}};
-        worlds.worldInfoCache?.delete(world);
-        const book=await worlds.loadWorldInfo(world);
-        if(!book)throw Error('无法读取世界书，请重新读取');
-        return {world,book};
+    async function readBook(name,{fresh=false}={}){
+        if(!name||!worlds.world_names.includes(name))return null;
+        if(fresh){
+            await worlds.flushWorldInfoSaves?.('miao_legacy_world_migration',new Set([name]));
+            worlds.worldInfoCache?.delete(name);
+        }
+        const book=await worlds.loadWorldInfo(name);
+        validateWorldBook(book);
+        return book;
     }
     function post(source,route,data){
+        assertUser();
         return checkedFetch(source,route,{method:'POST',headers:context().getRequestHeaders(),body:JSON.stringify(data)},{fetchImpl});
     }
-    async function writeWorldBook(name,book){
-        await post('world-save','/api/worldinfo/edit',{name,data:book});
-        worlds.worldInfoCache?.set(name,book);
-        await worlds.updateWorldInfoList();
-        if(!worlds.world_names.includes(name))throw Error('世界书列表刷新失败');
-        const {eventTypes,eventSource}=context();
-        if(eventTypes.WORLDINFO_UPDATED)await eventSource.emit(eventTypes.WORLDINFO_UPDATED,name,book);
+    async function savePatch(patch){
+        assertUser();
+        const previous=Object.fromEntries(Object.keys(patch).map(key=>[key,settings[key]]));
+        Object.assign(settings,patch);
+        try{await persist();}
+        catch(error){Object.assign(settings,previous);throw error;}
         onWorldChanged();
     }
-    function activate(name){
-        if(!worlds.selected_world_info.includes(name))worlds.onWorldInfoChange({state:'on',silent:'true'},name);
-        if(!worlds.selected_world_info.includes(name))throw Error('未能将绘图世界书加入全局');
-        worlds.world_info.globalSelect=[...worlds.selected_world_info];
-    }
-    function managedWorldOptions(book){
+    const currentBuiltin=book=>builtinBook(book,settings.builtinDrawing);
+    const macroSnapshot=book=>({template,world:'内嵌提示词',macros:worldMacros(book)});
+    const optionSnapshot=book=>{
         const {toggles,choices}=worldOptions(book);
-        return {toggles:toggles.filter(e=>e.title!==frameEntryTitle),choices};
-    }
-    function amendWorld(snapshot,patch){
-        return writeSerially(async()=>{
-            const name=snapshot?.world;
-            if(!name||name!==worldName())throw Error('当前世界书已变化，请重新读取后再保存');
-            const {book}=await readWorldBook(name);
-            const next=patch(book);
-            await writeWorldBook(name,next);
-            return next;
+        return {template,world:'内嵌提示词',toggles:toggles.filter(item=>item.title!==frameEntryTitle),choices};
+    };
+    function amendBuiltin(snapshot,amend,snapshotFor){
+        return inOrder(async()=>{
+            const bundled=await bundledTemplate();
+            if(snapshot.template!==bundled)throw Error('内嵌提示词已更新，请重新读取配置');
+            const book=amend(currentBuiltin(bundled));
+            await savePatch({builtinDrawing:builtinPreferences(bundled,book)});
+            return snapshotFor(book);
         });
     }
     async function writeRegex(rules){
@@ -60,112 +65,112 @@ export function createTavernResources({settings,worlds,regex,context,updater,sav
         const existing=getScriptsByType(SCRIPT_TYPES.GLOBAL,{allowedOnly:false});
         await saveScriptsByType(mergeRegexRules(existing,rules),SCRIPT_TYPES.GLOBAL);
     }
-    async function saveChatBinding(host,name,next){
-        const metadata=host.chatMetadata;
-        if(!host.saveMetadata)throw Error('酒馆不支持保存聊天世界书绑定');
-        metadata.world_info=next;
-        try{if(await host.saveMetadata()===false)throw Error('聊天世界书绑定保存失败');}
-        catch(error){if(metadata.world_info===next)metadata.world_info=name;throw error;}
-    }
-    async function migrateBindings(oldNames,name){
-        if(!oldNames.length)return;
-        for(const character of context().characters||[]){
-            if(!oldNames.includes(character.data?.extensions?.world))continue;
-            await post('world-bindings','/api/characters/merge-attributes',{avatar:character.avatar,data:{extensions:{world:name}}});
-            if(oldNames.includes(character.data?.extensions?.world))character.data.extensions.world=name;
+    async function migrateLegacy(){
+        if(cleanupDone)return [];
+        assertUser();
+        const names=legacyDrawingNames(settings,worlds.world_names);
+        if(!names.length){cleanupDone=true;return [];}
+        if(!settings.builtinDrawing){
+            const old=await readBook(names[0],{fresh:true});
+            const bundled=await bundledTemplate();
+            await savePatch({builtinDrawing:migrateBuiltinPreferences(bundled,old)});
         }
-        onCharacterWorldChanged(oldNames,name);
-        const host=context(),boundWorld=host.chatMetadata?.world_info;
-        if(oldNames.includes(boundWorld))await saveChatBinding(host,boundWorld,name);
-        migrateWorldBindings({selected:worlds.selected_world_info,worldInfo:worlds.world_info,powerUser:context().powerUserSettings},oldNames,name);
-        await worlds.updateWorldInfoList();
-    }
-    async function installPack(){
-        const {manifest,world,rules}=await updater.load(),current=worldName();
-        const custom=current&&!bundledWorldVersion(current);
-        const name=custom?current:manifest.worldName;
-        const data=JSON.parse(world);
-        validateWorldBook(data);
-        validateRegexRules(rules);
-        const candidates=custom?[name]:bundledWorldTargets(worlds.world_names,settings.world,name);
-        const installed=candidates.filter(world=>worlds.world_names.includes(world));
-        const preserve={preserveMacros:true,preserveOptions:true};
-        let existing={entries:{}};
-        for(const world of installed){
-            const {book}=await readWorldBook(world);
-            existing=mergeWorldEntries(existing,book,preserve);
+        const canRemove=name=>isCurrentUser()&&settings.customDrawingWorld!==name&&!isWorldBeingEdited(name)&&
+            !legacyBookInUse(name,context(),worlds.world_info);
+        const deleted=[];
+        try{
+            for(const name of names){
+                if(!canRemove(name))continue;
+                const book=await readBook(name,{fresh:true});
+                if(!await isUnmodifiedLegacyBook(book)||!canRemove(name))continue;
+                await post('world-delete','/api/worldinfo/delete',{name});
+                worlds.worldInfoCache?.delete(name);
+                const selected=worlds.selected_world_info;
+                for(let i=selected.length-1;i>=0;i--)if(selected[i]===name)selected.splice(i,1);
+                worlds.world_info.globalSelect=[...selected];
+                deleted.push(name);
+            }
+        }finally{
+            if(deleted.length&&isCurrentUser()){
+                settings.removedBundledWorlds=[...new Set([...(settings.removedBundledWorlds??[]),...deleted])];
+                await worlds.updateWorldInfoList();
+                await persist();
+                onWorldChanged();
+            }
         }
-        await writeWorldBook(name,mergeWorldEntries(existing,data,preserve));
+        cleanupDone=true;
+        return deleted;
+    }
+    async function applyResources(){
+        assertUser();
+        const {manifest,world,rules}=await updater.load(),book=JSON.parse(world);
+        validateWorldBook(book);validateRegexRules(rules);
         await writeRegex(rules);
-        const oldNames=installed.filter(world=>world!==name);
-        await migrateBindings(oldNames,name);
-        if(settings.enabled!==false&&settings.tagSource!=='secondary')activate(name);
-        const {world:previousWorld,worldAliases,installed:previousInstalled,resourceVersion,resourceRevision}=settings;
-        const aliases=Object.fromEntries(Object.entries(worldAliases||{}).map(([from,to])=>[from,oldNames.includes(to)?name:to]));
-        Object.assign(settings,{
-            world:name,worldAliases:{...aliases,...Object.fromEntries(oldNames.map(world=>[world,name]))},
+        await savePatch({
             installed:true,resourceVersion:manifest.version,resourceRevision:manifest.revision,
+            cachedDrawingResource:manifest.revision>BUNDLED_RESOURCES.revision?{manifest,world}:undefined,
         });
-        try{await persist();}
-        catch(error){
-            Object.assign(settings,{world:previousWorld,worldAliases,installed:previousInstalled,resourceVersion,resourceRevision});
-            throw error;
+        template=book;
+        onWorldChanged();
+        onPackApplied();
+    }
+    async function preparePromptGroups(groups,options){
+        if(!settings.enabled||!Array.isArray(groups?.globalLore))return;
+        const lists=[groups.globalLore,groups.characterLore,groups.chatLore,groups.personaLore];
+        const source=drawingSource(settings),selected=settings.customDrawingWorld;
+        const keepWorld=source==='custom'?selected:undefined;
+        let next=filterDrawingWorldEntries(lists,settings.world,{
+            keepWorld,hideWorld:source==='custom'?undefined:selected,
+        });
+        let extra=[];
+        if(source==='builtin'){
+            extra=builtinDrawingEntries(currentBuiltin(await bundledTemplate()),options);
+        }else if(keepWorld&&!next.some(list=>list?.some(entry=>entry.world===keepWorld))){
+            const book=await readBook(keepWorld);
+            extra=Object.values(book?.entries??{}).map(entry=>({...entry,world:keepWorld}));
         }
-        onPackApplied(name);
+        if(!settings.enabled||source!==drawingSource(settings)||selected!==settings.customDrawingWorld||!isCurrentUser())return;
+        // The host continues using the original arrays after the event.
+        next[0]=next[0].concat(extra);
+        if(keepWorld)next=bindWorldFrame(next,keepWorld,options.frame);
+        for(const [index,list] of lists.entries()){
+            if(!Array.isArray(list))continue;
+            list.length=next[index].length;
+            for(let i=0;i<list.length;i++)list[i]=next[index][i];
+        }
     }
     return {
-        worldName,
-        ensureMainWorld({installMissing=true}={}){
-            return writeSerially(async()=>{
-                if(settings.enabled===false||settings.tagSource==='secondary')return;
-                const name=worldName();
-                if(!name){if(installMissing)await installPack();return;}
-                if(!worlds.selected_world_info.includes(name)){activate(name);await persist();}
-            });
+        preparePromptGroups,
+        initializeLegacyWorlds:()=>inOrder(migrateLegacy),
+        listDrawingWorlds:()=>[...worlds.world_names],
+        saveCustomDrawingWorld:name=>inOrder(async()=>{
+            if(name&&!await readBook(name))throw Error('这个世界书已移除，请重新选择');
+            await savePatch({customDrawingWorld:name});
+        }),
+        async drawingEggMarker(){
+            if(drawingSource(settings)==='builtin')return builtinOutputOptions(currentBuiltin(await bundledTemplate())).eggMarker;
+            const book=await readBook(settings.customDrawingWorld);
+            return worldMacros(book).findLast(item=>item.scope==='setvar'&&item.name==='彩蛋标签')?.value??'';
         },
-        async readWorldMacroSettings(){
-            const {world,book}=await readWorldBook();
-            return {world,macros:worldMacros(book)};
-        },
-        async saveWorldMacroSettings(snapshot,values){
-            const book=await amendWorld(snapshot,book=>patchWorldMacros(book,snapshot.macros,values));
-            return {world:snapshot.world,macros:worldMacros(book)};
-        },
-        async readWorldOptions(){
-            const {world,book}=await readWorldBook();
-            return {world,...managedWorldOptions(book)};
-        },
-        async saveWorldOptions(snapshot,values){
-            const book=await amendWorld(snapshot,book=>patchWorldOptions(book,snapshot,values));
-            return {world:snapshot.world,...managedWorldOptions(book)};
-        },
-        installWorld(file){
-            return writeSerially(async()=>{
-                const data=JSON.parse(await file.text()),name=file.name.replace(/\.json$/i,'');
-                if(!name.trim())throw Error('世界书名称不能为空');
-                if(standaloneWorld(name))throw Error('世界书版请从酒馆的世界书管理导入');
-                const existing=worlds.world_names.includes(name)?(await readWorldBook(name)).book:{entries:{}};
-                await writeWorldBook(name,mergeWorldEntries(existing,data));
-                activate(name);
-                settings.world=name;onWorldChanged();save();
-            });
-        },
-        installRegex:rules=>writeSerially(()=>writeRegex(rules)),
+        builtinOutput:()=>template&&builtinOutputOptions(currentBuiltin(template)),
+        async readWorldMacroSettings(){return macroSnapshot(currentBuiltin(await bundledTemplate()));},
+        saveWorldMacroSettings:(snapshot,values)=>amendBuiltin(snapshot,book=>patchWorldMacros(book,snapshot.macros,values),macroSnapshot),
+        async readWorldOptions(){return optionSnapshot(currentBuiltin(await bundledTemplate()));},
+        saveWorldOptions:(snapshot,values)=>amendBuiltin(snapshot,book=>patchWorldOptions(book,snapshot,values),optionSnapshot),
+        installWorld:file=>inOrder(async()=>{
+            const data=JSON.parse(await file.text()),name=file.name.replace(/\.json$/i,'').trim();
+            if(!name)throw Error('世界书名称不能为空');
+            if(worlds.world_names.includes(name))throw Error('酒馆已有同名世界书，请直接选择或改名后导入');
+            validateWorldBook(data);
+            await post('world-save','/api/worldinfo/edit',{name,data});
+            await worlds.updateWorldInfoList();
+            if(!worlds.world_names.includes(name))throw Error('世界书列表刷新失败');
+            await savePatch({customDrawingWorld:name});
+        }),
+        installRegex:rules=>inOrder(()=>writeRegex(rules)),
         installDefaults(){
-            installing??=writeSerially(installPack).finally(()=>{
-                installing=null;
-                updater.changed();
-            });
+            installing??=inOrder(applyResources).finally(()=>{installing=null;updater.changed();});
             return installing;
-        },
-        restoreResourceChatBinding(){
-            const metadata=context().chatMetadata;
-            return writeSerially(async()=>{
-                const host=context();
-                if(!metadata||host.chatMetadata!==metadata)return;
-                const name=metadata.world_info,next=settings.worldAliases?.[name];
-                if(next&&next!==name&&worlds.world_names.includes(next))await saveChatBinding(host,name,next);
-            });
         },
     };
 }

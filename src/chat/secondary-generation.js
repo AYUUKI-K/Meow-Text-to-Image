@@ -110,7 +110,7 @@ export function createSecondaryGeneration({
 
     function worldInfoActivated(entries){
         if(secondarySession?.chat!==currentChat()||!Array.isArray(entries))return;
-        const [lore]=filterDrawingWorldEntries([entries],settings.world);
+        const [lore]=filterDrawingWorldEntries([entries],settings.world,{hideWorld:settings.customDrawingWorld});
         secondarySession.worldInfo=lore.filter(entry=>typeof entry?.content==='string').map(entry=>entry.content).join('\n\n').slice(0,12000);
     }
 
