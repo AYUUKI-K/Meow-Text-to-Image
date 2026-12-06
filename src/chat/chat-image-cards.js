@@ -68,7 +68,6 @@ export function createChatImageCards({
         const {key,prompt,source,occurrence,task,current,collapsed,versionLabel,favorites,status}=view;
         const card=el('div',undefined,'miao-image-card');
         const cardChat=currentChat(),cardSwipe=message.swipe_id??0;
-        card.dataset.theme='host';
         card.dataset.miaoKey=key;
         card.dataset.miaoPrompt=prompt;
         card.dataset.miaoSource=source;

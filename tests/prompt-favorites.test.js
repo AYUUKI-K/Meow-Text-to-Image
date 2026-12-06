@@ -43,4 +43,5 @@ test('多次生成的例图追加到同一条收藏，不覆盖场景词',async(
     const settings={},store=createFavorites({settings,persist:async()=>{},base:()=>base});const item=await store.save(draft);
     await Promise.all([store.addImage(item.id,'/user/images/miao-nai/a.png'),store.addImage(item.id,'/user/images/miao-nai/b.png')]);
     assert.equal(store.list().length,1);assert.equal(store.list()[0].positive,draft.positive);assert.equal(store.list()[0].images.length,3);
+    assert.equal(store.protects('https://other-host.invalid/image.png'),false);
 });

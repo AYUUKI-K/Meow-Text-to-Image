@@ -150,14 +150,7 @@ export async function saveCurrentKey({ input, vault, settings, writeServerKey, f
         throw Error('酒馆未能保存 Key，请检查连接或权限后重试');
     }
     const previousHash = settings.keyHash;
-    const previousRevision = settings.connectionRevision;
-    try {
-        await vault.set(key, !!settings.rememberDirectKey);
-    } catch (error) {
-        settings.keyHash = previousHash;
-        settings.connectionRevision = previousRevision;
-        throw error;
-    }
+    await vault.set(key, !!settings.rememberDirectKey);
     if (previousHash !== hash) {
         settings.connectionRevision = (settings.connectionRevision || 0) + 1;
     }

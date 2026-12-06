@@ -8,7 +8,7 @@ import {activeSecondaryPreset,addSecondaryPreset,listedSecondaryMacros,readSecon
 
 export function createResourcesView({
     root,settings,render,onError,
-    node,section,field,action,safe,showPreparedFile,
+    node,section,field,switchRow,action,safe,showPreparedFile,
     getResourceStatus,checkResources,installDefaults,installWorld,installRegex,listDrawingWorlds,saveCustomDrawingWorld,
     readWorldOptions,saveWorldOptions,readWorldMacroSettings,saveWorldMacroSettings,
     saveSecondarySettings,secondaryKeyAvailable,listSecondaryModels,saveDrawingRules,
@@ -236,10 +236,7 @@ export function createResourcesView({
                 return savingRules;
             };
             for(const [key,label] of [['title','小标题'],['egg','彩蛋任务'],['eggDescription','彩蛋解析'],['selfCheck','自检'],['nsfw','NSFW 扩展']]){
-                const wrap=node('label',undefined,'miao-switch-row'),toggle=node('input');
-                toggle.type='checkbox';toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','启用'+label);
-                toggle.checked=options[key];toggle.onchange=safe(commitRules);
-                wrap.append(node('span',label),toggle);rules.append(wrap);controls[key]=toggle;
+                controls[key]=switchRow(rules,label,options[key],safe(commitRules),{roleSwitch:true,ariaLabel:'启用'+label}).input;
             }
             count.onchange=safe(commitRules);orientation.onchange=safe(commitRules);
         }

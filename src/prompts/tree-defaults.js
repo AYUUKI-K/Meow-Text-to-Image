@@ -508,7 +508,6 @@ function freeze(value) {
 }
 export const promptTree = freeze(definitions);
 export const treeById = freeze(Object.fromEntries(promptTree.map(node => [node.nodeId, node])));
-export const treeRoots = freeze(promptTree.filter(node => node.parentId === null).map(node => node.nodeId));
 export const orientations = Object.freeze(['', 'BG', 'BL', 'GL', 'INTERSEX']);
 
 export function validatePromptTree(nodes = promptTree) {

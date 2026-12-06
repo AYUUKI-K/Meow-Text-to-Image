@@ -10,8 +10,6 @@ import { connectionSnapshot, assertConnection } from './nai-connection.js';
 import { parseNAIImage, payloadSecrets, requestSummary } from './nai-response.js';
 import { characterParameters } from './character-prompts.js';
 
-export const base64Bytes = bytesToBase64;
-
 export function naiPayload(request, references = {}) {
     return {
         action: 'generate',

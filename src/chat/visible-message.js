@@ -3,6 +3,7 @@ export function assistantMessage(message) {
 }
 
 export function isPendingSwipe(message) {
+    if (!message) return false;
     const {mes, swipe_id, swipes}=message;
     // SillyTavern selects the next slot before replacing the old raw reply.
     return Array.isArray(swipes) && Number(swipe_id)===swipes.length &&

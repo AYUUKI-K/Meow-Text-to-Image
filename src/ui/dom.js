@@ -73,6 +73,20 @@ export function createPanelHelpers(onError) {
         parent.append(wrap);
         return control;
     };
+    const switchRow = (parent, label, checked, onChange, {disabled = false, hidden = false, roleSwitch = false, ariaLabel} = {}) => {
+        const row = el('label', undefined, 'miao-switch-row');
+        row.hidden = hidden;
+        const input = el('input');
+        input.type = 'checkbox';
+        if (roleSwitch) input.setAttribute('role', 'switch');
+        if (ariaLabel) input.setAttribute('aria-label', ariaLabel);
+        input.disabled = disabled;
+        input.checked = Boolean(checked);
+        input.onchange = () => onChange(input.checked, input);
+        row.append(el('span', label), input);
+        parent.append(row);
+        return {row, input};
+    };
     const showPreparedFile = (parent, result) => {
         parent.replaceChildren();
         parent.hidden = !result?.name;
@@ -87,5 +101,5 @@ export function createPanelHelpers(onError) {
         action(actions, '复制文件名', result.copy);
         parent.scrollIntoView({block: 'nearest'});
     };
-    return {node: el, safe, section, action, field, showPreparedFile};
+    return {node: el, safe, section, action, field, switchRow, showPreparedFile};
 }

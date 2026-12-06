@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {readSwipeImage,writeSwipeImage,migrateSwipeImages,swipeImageRecords,removeSwipeImages,slotPrompt} from '../src/chat/swipe-history.js';
+import {isPendingSwipe} from '../src/chat/visible-message.js';
 import {appendImageVersion,selectImageVersion} from '../src/images/image-history.js';
 const slot='0:cat',first={url:'first.png',request:{prompt:'first'},created:1};
 const switchPage=(message,page)=>{message.swipe_id=page;message.mes=message.swipes[page];message.extra=structuredClone(message.swipe_info[page]?.extra||{});};
@@ -78,4 +79,17 @@ test('string swipe ids delete properly and slotPrompt normalizes both body and s
     assert.equal(readSwipeImage(message,1,'body:0:cat'),undefined);
     assert.equal(slotPrompt('body:2:hello   world'),'hello world');
     assert.equal(slotPrompt('secondary:1:hello   world'),'hello world');
+});
+test('migration keeps distinct version-only records without top-level url and isPendingSwipe handles null',()=>{
+    const message={
+        extra:{miao_nai_image:{
+            '0:body:0:cat':{versions:[{url:'a.png'}]},
+            '0:body:1:cat':{versions:[{url:'b.png'}]},
+        }},
+    };
+    assert.equal(migrateSwipeImages(message),true);
+    assert.equal(readSwipeImage(message,0,'body:0:cat').versions[0].url,'a.png');
+    assert.equal(readSwipeImage(message,0,'body:1:cat').versions[0].url,'b.png');
+    assert.equal(isPendingSwipe(null),false);
+    assert.equal(isPendingSwipe(undefined),false);
 });

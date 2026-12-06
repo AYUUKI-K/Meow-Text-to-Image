@@ -29,9 +29,8 @@ export function createSettingsPanel({
     directKeyStatus,clearDirectKey,setRememberDirectKey,closeSettings,
 }){
     const memory=panelMemory.get(settings)||{galleryTop:0};panelMemory.set(settings,memory);
-    const {node,safe,section,action,field,showPreparedFile}=createPanelHelpers(onError);
+    const {node,safe,section,action,field,switchRow,showPreparedFile}=createPanelHelpers(onError);
     const root=node('section',undefined,'miao-settings');root.id='miao-nai-settings';
-    root.dataset.theme='host';
     const versionLabel=node('span','版本读取中…','miao-version');
     const updateBox=node('div',undefined,'miao-update-status');updateBox.setAttribute('aria-live','polite');
     const state={
@@ -76,7 +75,7 @@ export function createSettingsPanel({
     }
 
     const resourcesView=createResourcesView({
-        root,settings,render,onError,node,section,field,action,safe,showPreparedFile,
+        root,settings,render,onError,node,section,field,switchRow,action,safe,showPreparedFile,
         getResourceStatus,checkResources,installDefaults,installWorld,installRegex,listDrawingWorlds,saveCustomDrawingWorld,
         readWorldOptions,saveWorldOptions,readWorldMacroSettings,saveWorldMacroSettings,
         saveSecondarySettings,secondaryKeyAvailable,listSecondaryModels,saveDrawingRules,
@@ -109,11 +108,7 @@ export function createSettingsPanel({
             settings.floatingEntry=v==='floating';floatingRerollRow.hidden=settings.mode==='manual'||!settings.floatingEntry;
             floatingOptions.hidden=!settings.floatingEntry;save();onChange();
         },{options:[['menu','关闭'],['floating','开启']]});
-        const floatingRerollRow=node('label',undefined,'miao-switch-row'),floatingRerollCheck=node('input');
-        floatingRerollRow.hidden=settings.mode==='manual'||!settings.floatingEntry;
-        floatingRerollCheck.type='checkbox';floatingRerollCheck.checked=!!settings.floatingReroll;
-        floatingRerollCheck.onchange=()=>{settings.floatingReroll=floatingRerollCheck.checked;save();onChange();};
-        floatingRerollRow.append(node('span','双击悬浮球生成最新一层所有图片'),floatingRerollCheck);interaction.append(floatingRerollRow);
+        const {row:floatingRerollRow}=switchRow(interaction,'双击悬浮球生成最新一层所有图片',settings.floatingReroll,checked=>{settings.floatingReroll=checked;save();onChange();},{hidden:settings.mode==='manual'||!settings.floatingEntry});
         const floatingOptions=node('div',undefined,'miao-floating-options');floatingOptions.hidden=!manualSecondary&&!settings.floatingEntry;interaction.append(floatingOptions);
         const iconType=field(floatingOptions,'悬浮图标',settings.floatingIconType,v=>{settings.floatingIconType=v;paintIcon();save();onChange();},{options:[['default','默认图标'],['fontawesome','Font Awesome']]});
         const iconChoice=node('div',undefined,'miao-floating-icon-choice'),iconPreview=node('span',undefined,'miao-floating-icon-preview');
@@ -125,14 +120,8 @@ export function createSettingsPanel({
             paintIcon();save();onChange();
         });
         paintIcon();
-        const favoriteToggle=node('label',undefined,'miao-switch-row'),favoriteCheck=node('input');
-        favoriteCheck.type='checkbox';favoriteCheck.checked=favoritesEnabled(settings);
-        favoriteCheck.onchange=()=>{settings.promptFavoritesEnabled=favoriteCheck.checked;save();onChange('favorites');render();};
-        favoriteToggle.append(node('span','启用收藏提示词'),favoriteCheck);interaction.append(favoriteToggle);
-        const quiet=node('label',undefined,'miao-switch-row'),quietCheck=node('input');
-        quietCheck.type='checkbox';quietCheck.checked=!!settings.hideNonErrorNotifications;
-        quietCheck.onchange=()=>{settings.hideNonErrorNotifications=quietCheck.checked;save();};
-        quiet.append(node('span','隐藏非报错通知'),quietCheck);interaction.append(quiet);
+        switchRow(interaction,'启用收藏提示词',favoritesEnabled(settings),checked=>{settings.promptFavoritesEnabled=checked;save();onChange('favorites');render();});
+        switchRow(interaction,'隐藏非报错通知',settings.hideNonErrorNotifications,checked=>{settings.hideNonErrorNotifications=checked;save();});
         field(interaction,'用原提示词重新生图',String(settings.rerollClicks===3?3:2),v=>{settings.rerollClicks=Number(v);save();onChange();},{options:[['2','双击图片'],['3','三击图片']]});
 
         const main=section(preferences,'生成方式');
@@ -143,15 +132,11 @@ export function createSettingsPanel({
         const manualGuide=secondary?'滑到想配图的 AI 回复，三击悬浮球写提示词，再点「生成插图」。已有提示词可直接生图。':'回复里出现绘图提示词后，点楼层里的「生成插图」。';
         const autoGuide=secondary?'正文写完后，副API 会先写提示词，插件再生图。':'回复写完后，插件会用这条回复里的绘图提示词生图。';
         main.append(node('p',mode==='manual'?manualGuide:mode==='stream'?'回复还在输出时，写完整的绘图标签即可开始生图。':autoGuide,'miao-muted'));
-        const retry=node('label',undefined,'miao-switch-row'),retryCheck=node('input');
-        retryCheck.type='checkbox';retryCheck.checked=!!settings.autoRetryEnabled;retryCheck.onchange=()=>{settings.autoRetryEnabled=retryCheck.checked;save();};
-        retry.append(node('span','遇到限流自动重试'),retryCheck);main.append(retry);
+        switchRow(main,'遇到限流自动重试',settings.autoRetryEnabled,checked=>{settings.autoRetryEnabled=checked;save();});
         main.append(node('p','仅 HTTP 429 限流允许重试，最多 3 次；其他错误不自动重试。','miao-muted'));
 
         const queue=section(account,'共享 Key 排队');
-        const queueToggle=node('label',undefined,'miao-switch-row'),queueCheck=node('input');
-        queueCheck.type='checkbox';queueCheck.checked=settings.cloudQueue;queueCheck.onchange=()=>{settings.cloudQueue=queueCheck.checked;save();};
-        queueToggle.append(node('span','启用云端排队'),queueCheck);queue.append(queueToggle);
+        switchRow(queue,'启用云端排队',settings.cloudQueue,checked=>{settings.cloudQueue=checked;save();});
         queue.append(node('p','仅协调使用同一队列服务地址的 Meow 请求。官网、其他插件或不同队列的请求不受保护，仍可能发生占线。','miao-muted'));
         field(queue,'队列服务地址',settings.queueUrl,v=>{settings.queueUrl=v.trim();save();}).placeholder='https://miao-image-queue.savlu329.workers.dev';
         const queueDocs=node('a','自行部署 Meow 队列服务');queueDocs.href='https://github.com/AYUUKI-K/Meow-Text-to-Image/blob/main/docs/QUEUE.md#cloudflare-workers-部署';queueDocs.target='_blank';queueDocs.rel='noopener noreferrer';queue.append(queueDocs);
@@ -177,10 +162,7 @@ export function createSettingsPanel({
             updateEndpointPreview();
         }
         const rememberSetting=custom?'rememberCustomKey':'rememberDirectKey';
-        const remember=node('label',undefined,'miao-switch-row'),rememberCheck=node('input');
-        rememberCheck.type='checkbox';rememberCheck.checked=!!settings[rememberSetting];
-        rememberCheck.onchange=safe(async()=>{try{await setRememberDirectKey(rememberCheck.checked);}finally{rememberCheck.checked=!!settings[rememberSetting];await updateKeyState();}});
-        remember.append(node('span','记住 Key'),rememberCheck);connection.append(remember);
+        const {input:rememberCheck}=switchRow(connection,'记住 Key',settings[rememberSetting],safe(async checked=>{try{await setRememberDirectKey(checked);}finally{rememberCheck.checked=!!settings[rememberSetting];await updateKeyState();}}));
         const keyState=node('p','检查中…','miao-muted');keyState.setAttribute('role','status');account.append(keyState);
         const mask='••••••••••••';let directReady=false,keyRevision=0;
         key.addEventListener('focus',()=>{if(key.value===mask)key.value='';});
@@ -201,15 +183,14 @@ export function createSettingsPanel({
                 key.value='';
             }finally{await updateKeyState();}
         };
+        const commitConnection=async()=>{if(custom||key.value.trim()&&key.value!==mask)await saveConnection(false);};
         const actions=node('div',undefined,'miao-actions');connection.append(actions);
         action(actions,custom?'保存自定义连接':'保存密钥',saveConnection,true);
-        action(actions,'测试生图',async()=>{await commitPageGlobal();return testImage();});
+        action(actions,'测试生图',async()=>{await commitConnection();return testImage();});
         connection.append(node('p','测试可能消耗额度。','miao-muted'));
         action(connection,'清除 Key',async()=>{await clearDirectKey();await updateKeyState();});
-        return async()=>{if(custom||key.value.trim()&&key.value!==mask)await saveConnection(false);};
+        return commitConnection;
     }
-
-    let commitPageGlobal=async()=>{};
 
     function render(){
         const profileFocus=root.contains(document.activeElement)?document.activeElement.dataset.profileFocus:undefined;
@@ -250,7 +231,7 @@ export function createSettingsPanel({
         if(activeTab==='overview')mountOverview(body,p,titles);
         else if(activeTab==='generation')commitPage=mountGenerationView(body,epoch);
         else if(activeTab==='config')({commit:commitPage,afterSave}=mountConfigView({
-            root,body,settings,p,models,memory,helpers:{node,safe,section,action,field,showPreparedFile},state,
+            root,body,settings,p,models,memory,helpers:{node,safe,section,action,field,switchRow,showPreparedFile},state,
             save,persistSettings,confirmDeleteProfiles,exportPromptFile,restorePromptPreview,
             refreshProfilePreview,getPreviewState,listVibes,openImage,bindImage,render,onError,
             isCurrentEpoch:()=>epoch===renderEpoch,
@@ -268,7 +249,6 @@ export function createSettingsPanel({
             const gallery=mountGalleryView({root,body,settings,save,render,onError,node,section,field,action,safe,listImages,deleteImages,cleanOldImages,changeFolder,openImage,downloadImages,collectImage,bindImage});
             commitPage=gallery.commit;
         }
-        commitPageGlobal=commitPage;
 
         const footer=node('footer',undefined,'miao-footer');footer.append(node('span','by 喵喵电波-NUE','miao-credit'),versionLabel,updateBox);root.append(footer);
         const restore=()=>{

@@ -3,7 +3,7 @@ export const promptIdentity=prompt=>String(prompt).replace(/\s+/g,' ').trim();
 export const blockSlot=block=>block.secondary?`secondary:${block.secondaryIndex}:${block.prompt}`:`body:${block.bodyIndex}:${block.prompt}`;
 export const slotPrompt=slot=>promptIdentity(slot.replace(/^(?:(?:body|secondary):)?\d+:/,''));
 const samePromptSource=(a,b)=>a.startsWith('secondary:')===b.startsWith('secondary:')&&slotPrompt(a)===slotPrompt(b);
-const containsImage=(record,url)=>record.url===url||record.versions?.some(v=>v.url===url);
+const containsImage=(record,url)=>Boolean(url)&&(record.url===url||record.versions?.some(v=>v.url===url));
 function removeSlot(message,swipe,slot){
     delete message[STORE]?.[swipe]?.[slot];
     const key=`${swipe}:${slot}`;

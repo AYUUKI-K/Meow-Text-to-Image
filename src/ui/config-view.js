@@ -11,7 +11,7 @@ export function mountConfigView({
     confirmDeleteProfiles,exportPromptFile,restorePromptPreview,refreshProfilePreview,
     getPreviewState,listVibes,openImage,bindImage,render,onError,isCurrentEpoch,
 }){
-    const {node,safe,section,action,field,showPreparedFile}=helpers;
+    const {node,safe,section,action,field,switchRow,showPreparedFile}=helpers;
     let vibeRevision=0;
     async function profileVibes(parent,profile){
         const revision=++vibeRevision;
@@ -22,22 +22,19 @@ export function mountConfigView({
             parent.replaceChildren();
             if(!items.length){parent.append(node('p','暂无 Vibe','miao-muted'));return;}
             for(const item of items){
-                const row=node('div',undefined,'miao-vibe-choice'),label=node('label',undefined,'miao-switch-row'),check=node('input');
-                check.type='checkbox';
+                const row=node('div',undefined,'miao-vibe-choice');
                 const variants=item.variants.filter(v=>v.model===vibeModelKeys[profile.model]);
                 const binding=(profile.vibes||[]).find(v=>v.id===item.id);
-                check.checked=!!binding;
-                check.disabled=(!variants.length&&!binding)||(!binding&&profile.vibeMode!=='random'&&(profile.vibes||[]).length>=4);
-                check.onchange=()=>{
+                const disabled=(!variants.length&&!binding)||(!binding&&profile.vibeMode!=='random'&&(profile.vibes||[]).length>=4);
+                const {input:check}=switchRow(row,item.name,binding,checked=>{
                     profile.vibes??=[];
-                    if(check.checked&&profile.vibeMode!=='random'&&profile.vibes.length>=4){
+                    if(checked&&profile.vibeMode!=='random'&&profile.vibes.length>=4){
                         check.checked=false;onError(Error('最多同时启用 4 个 Vibe'));return;
                     }
-                    if(check.checked)profile.vibes.push({id:item.id,key:variants[0].key,strength:0.6});
+                    if(checked)profile.vibes.push({id:item.id,key:variants[0].key,strength:0.6});
                     else profile.vibes=profile.vibes.filter(v=>v.id!==item.id);
                     save();void profileVibes(parent,profile);
-                };
-                label.append(node('span',item.name),check);row.append(label);
+                },{disabled});
                 if(binding){
                     const grid=node('div',undefined,'miao-grid');row.append(grid);
                     const options=variants.map(v=>[v.key,`信息提取 ${v.information}`]);
@@ -242,13 +239,10 @@ export function mountConfigView({
     }
     sync();
     const params=section(workspace,'生成参数');
-    const varietyToggle=node('label',undefined,'miao-switch-row'),varietyCheck=node('input');
-    varietyCheck.type='checkbox';varietyCheck.disabled=!supportsVarietyBoost(p.model);varietyCheck.checked=!varietyCheck.disabled&&p.varietyBoost===true;
-    varietyCheck.onchange=()=>{p.varietyBoost=varietyCheck.checked;save();};varietyToggle.append(node('span','多样性'),varietyCheck);params.append(varietyToggle);
-    if(varietyCheck.disabled)params.append(node('p','当前模型不支持多样性','miao-muted'));
-    const sizeToggle=node('label',undefined,'miao-switch-row'),sizeCheck=node('input');
-    sizeCheck.type='checkbox';sizeCheck.checked=p.autoSize===true;sizeCheck.onchange=()=>{p.autoSize=sizeCheck.checked;save();};
-    sizeToggle.append(node('span','尺寸自动匹配'),sizeCheck);params.append(sizeToggle);
+    const varietyDisabled=!supportsVarietyBoost(p.model);
+    switchRow(params,'多样性',!varietyDisabled&&p.varietyBoost===true,checked=>{p.varietyBoost=checked;save();},{disabled:varietyDisabled});
+    if(varietyDisabled)params.append(node('p','当前模型不支持多样性','miao-muted'));
+    switchRow(params,'尺寸自动匹配',p.autoSize===true,checked=>{p.autoSize=checked;save();});
     const sizes=node('div',undefined,'miao-size-options');params.append(sizes);
     for(const preset of sizePresets){
         const b=action(sizes,preset.name,()=>{p.width=preset.width;p.height=preset.height;save();render();});
@@ -261,11 +255,10 @@ export function mountConfigView({
         const options=choices&&!choices.some(([id])=>id===p[key])?[[p[key],p[key]],...choices]:choices;
         field(grid,label,p[key],v=>{p[key]=v;save();},{type,options,wide:key==='seed'});
     }
-    const vibeToggle=node('label',undefined,'miao-switch-row'),vibeCheck=node('input');
-    vibeCheck.type='checkbox';vibeCheck.disabled=!vibeModelKeys[p.model];vibeCheck.checked=!vibeCheck.disabled&&p.vibeEnabled!==false;
-    vibeCheck.onchange=()=>{p.vibeEnabled=vibeCheck.checked;save();render();};vibeToggle.append(node('span','启用 Vibe'),vibeCheck);body.append(vibeToggle);
-    if(vibeCheck.disabled)body.append(node('p','当前模型不支持 Vibe','miao-muted'));
-    if(!vibeCheck.disabled&&p.vibeEnabled!==false){
+    const vibeDisabled=!vibeModelKeys[p.model];
+    switchRow(body,'启用 Vibe',!vibeDisabled&&p.vibeEnabled!==false,checked=>{p.vibeEnabled=checked;save();render();},{disabled:vibeDisabled});
+    if(vibeDisabled)body.append(node('p','当前模型不支持 Vibe','miao-muted'));
+    if(!vibeDisabled&&p.vibeEnabled!==false){
         const vibes=section(body,'Vibe');
         field(vibes,'使用方式',p.vibeMode??'multiple',value=>{
             if(value==='multiple'&&(p.vibes||[]).length>4){render();throw Error('当前候选超过 4 个，请先减少勾选，再切换「多个」');}

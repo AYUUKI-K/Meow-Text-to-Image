@@ -167,6 +167,7 @@ async function cleanLegacyWorlds(){
 }
 const profilePreviews=createProfilePreviews({profiles:()=>settings.profiles,library:()=>settings.vibeLibrary,prompt:()=>settings.samplePrompt,onQueued:()=>notices.info('例图已加入生图队列','喵喵文生图'),enqueue,generate:(request,{onStatus,...scope},canContinue)=>submitImage(request,scope,{canContinue,onStatus}),saveImage:(data,scope)=>saveGeneratedImage(data,scope.folder,`sample-${Date.now()}-${randomId()}`),persist:persistSettings,onChange:()=>settingsHost?.dispatchEvent(new Event('miao-profile-previews')),onError:error=>generationError(error)});
 const directUser=getCurrentUserHandle(),directVault=createKeyVault(directUser);
+const assertCurrentUser=()=>{if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');};
 const customVault=createKeyVault(JSON.stringify([directUser,'custom-novelai']));
 const secondaryVaults=new Map();
 function secondaryVault(url){
@@ -174,15 +175,15 @@ function secondaryVault(url){
     return secondaryVaults.get(url);
 }
 async function listSecondaryModels({url,key}){
-    if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');
+    assertCurrentUser();
     const address=secondaryChatURL(url).href;
     const credential=key.trim()||await secondaryVault(address).get();
-    if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');
+    assertCurrentUser();
     return requestSecondaryModels(address,credential);
 }
 const activeVault=()=>settings.naiConnection==='custom'?customVault:directVault;
 const direct=createDirectClient({settings,save,onDiagnostic:entry=>console.error('[Meow NAI]',JSON.stringify(entry)),getHeaders:()=>ctx().getRequestHeaders(),getKey:async(expectedKeyHash,connection)=>{
-    if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');
+    assertCurrentUser();
     assertConnection(settings,connection);
     const key=await (connection.naiConnection==='custom'?customVault:directVault).get();
     const actualHash=key?await fingerprintKey(key):'';
@@ -369,7 +370,7 @@ async function saveSecondarySettings(source,values,library){
     const previous=settings.tagSource,previousConnection=settings.secondaryTagAPI,previousLibrary=settings.secondaryTagPresets;
     let restoreKey;
     try{
-        if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');
+        assertCurrentUser();
         if(values){
             const next=secondaryConnection(values),vault=secondaryVault(next.url);
             delete next.maxTags;
@@ -433,25 +434,24 @@ async function exportPromptFile(profile){
     if(blob.size>(bundle?PROMPT_BUNDLE_LIMIT:PROMPT_FILE_LIMIT))throw Error(bundle?'配置包不能超过 20 MB':'NAI 串文件不能超过 1 MB');
     return prepareFileDownload(blob,name);
 }
+const isIOS=()=>window.__TAURITAVERN_HOST__?.platform==='ios'||/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
 function prepareFileDownload(blob,name){
-    const ios=isTT()&&(window.__TAURITAVERN_HOST__?.platform==='ios'||/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-    if(!ios)return saveFile(blob,name);
+    if(!isTT()||!isIOS())return saveFile(blob,name);
     const file=new File([blob],name,{type:blob.type}),result={name,save:()=>saveFile(file,name),copy:async()=>{await copyText(name);notices.success('文件名已复制');}};
     try{if(typeof navigator.share==='function'&&navigator.canShare?.({files:[file]}))result.share=async()=>{try{await navigator.share({files:[file],title:name});}catch(error){if(error.name!=='AbortError')throw error;}};}catch{}
     return result;
 }
 async function downloadImages(images){
     const format=settings.exportFormat;
-    const ios=window.__TAURITAVERN_HOST__?.platform==='ios'||/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
-    if(ios&&images.length>1)return showImageBatchExport({parent:settingsPopup.dlg,images,prepareFile:image=>imagePresentation.file(image,format),saveFile,makeZip:async files=>{
+    if(isIOS()&&images.length>1)return showImageBatchExport({parent:settingsPopup.dlg,images,prepareFile:image=>imagePresentation.file(image,format),saveFile,makeZip:async files=>{
         if(!globalThis.JSZip)await import('/lib/jszip.min.js');const zip=new JSZip();for(const file of files)zip.file(file.name,file.blob);return zip.generateAsync({type:'blob',compression:'STORE'});
     }});
     await downloadImageSelection(images,{downloadURL:format!=='jpg'&&!isTT()?image=>downloadLocalPNG(image):undefined,saveBlob:(blob,name)=>saveDownload(blob,name,format)});
 }
+const safeImagePath=value=>{try{return localImagePath(value);}catch{return value;}};
 function imageRecord(url){
-    const path=value=>{try{return localImagePath(value);}catch{return value;}};
-    for(const message of ctx().chat)for(const {record} of swipeImageRecords(message))for(const version of imageVersions(record))if(path(version.url)===path(url))return version;
-    for(const profile of settings.profiles)if(profile.preview?.url&&path(profile.preview.url)===path(url))return {profileName:profile.name,...profile.preview};
+    for(const message of ctx().chat)for(const {record} of swipeImageRecords(message))for(const version of imageVersions(record))if(safeImagePath(version.url)===safeImagePath(url))return version;
+    for(const profile of settings.profiles)if(profile.preview?.url&&safeImagePath(profile.preview.url)===safeImagePath(url))return {profileName:profile.name,...profile.preview};
 }
 async function queueStatus(){return requestQueue(validateQueueURL(settings.queueUrl)+'/ping');}
 async function importVibeFiles(files){
@@ -466,7 +466,7 @@ async function exportVibeFiles(ids){
 }
 function changeFolder(value){settings.folder=validateFolder(value);if(!settings.folders.includes(settings.folder))settings.folders.push(settings.folder);save();}
 function sceneFromImage(url){
-    for(const message of ctx().chat)for(const {slot,record} of swipeImageRecords(message))for(const version of imageVersions(record))if(version.url&&localImagePath(version.url)===localImagePath(url))return version.tagPrompt??slot.replace(/^(?:(?:body|secondary):)?\d+:/,'');
+    for(const message of ctx().chat)for(const {slot,record} of swipeImageRecords(message))for(const version of imageVersions(record))if(version.url&&safeImagePath(version.url)===safeImagePath(url))return version.tagPrompt??slot.replace(/^(?:(?:body|secondary):)?\d+:/,'');
     return '';
 }
 function draftFromImage(url,scenePrompt=sceneFromImage(url),profileName){
@@ -596,7 +596,7 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
             renderAll();
         },
         saveKey:async(input,{notify=true}={})=>{await saveCurrentKey({input,vault:directVault,settings,writeServerKey:key=>writeSecret(SECRET_KEYS.NOVEL,key),fingerprint:fingerprintKey,save});if(notify)notices.success(settings.rememberDirectKey?'NAI Key 已保存到酒馆和当前设备，刷新后可继续使用':'NAI Key 已保存，直连 Key 已暂存于当前页面');},
-        saveCustomConnection:async(values,{notify=true}={})=>{if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');await saveCustomConnection({settings,vault:customVault,...values,fingerprint:fingerprintKey,save});if(notify)notices.success('自定义连接已保存');},
+        saveCustomConnection:async(values,{notify=true}={})=>{assertCurrentUser();await saveCustomConnection({settings,vault:customVault,...values,fingerprint:fingerprintKey,save});if(notify)notices.success('自定义连接已保存');},
         installDefaults:async()=>{await installDefaults();if(legacyWorldCleanupError)await cleanLegacyWorlds();},
         saveSecondarySettings,listSecondaryModels,saveDrawingRules,listDrawingWorlds,saveCustomDrawingWorld,readWorldOptions,saveWorldOptions,readWorldMacroSettings,saveWorldMacroSettings,readRoleBindings:roleBindingSnapshot,saveRoleBindings,testImage,installWorld,installRegex,listImages,deleteImages,cleanOldImages,changeFolder,saveCapture,queueStatus,openImage,downloadImages,bindImage,
         secondaryKeyAvailable:()=>settings.secondaryTagAPI?.url?secondaryVault(settings.secondaryTagAPI.url).get().then(Boolean):false,
@@ -611,7 +611,7 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
         closeSettings:()=>{if(hasPendingConfirm()){dismissConfirm();return;}return settingsPopup?.completeAffirmative?settingsPopup.completeAffirmative():settingsPopup?.dlg.close();},
         setRememberDirectKey:async value=>{const custom=settings.naiConnection==='custom';await activeVault().remember(value);settings[custom?'rememberCustomKey':'rememberDirectKey']=value;save();},
         encodeVibe:async body=>{
-            const connection=connectionSnapshot(settings),keyHash=connection.keyHash,cloudQueue=settings.cloudQueue,url=settings.queueUrl,snapshot=structuredClone(body),valid=()=>{if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');assertConnection(settings,connection);return true;};
+            const connection=connectionSnapshot(settings),keyHash=connection.keyHash,cloudQueue=settings.cloudQueue,url=settings.queueUrl,snapshot=structuredClone(body),valid=()=>{assertCurrentUser();assertConnection(settings,connection);return true;};
             return enqueue(async()=>{
                 const prepared=await prepareGeneration(()=>direct.prepareEncode(snapshot,{expectedKeyHash:keyHash,connection}),{canContinue:valid});
                 if(prepared.cached)return prepared.value;

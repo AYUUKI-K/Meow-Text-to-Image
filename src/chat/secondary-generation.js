@@ -279,12 +279,10 @@ export function createSecondaryGeneration({
                 return;
             }
             expectedText=plan.text;
-            let saved=false;
             try{
                 await saveSecondaryUpdate(message,swipe,plan,{
                     readImage:slot=>imageState(message,`${swipe}:${slot}`),saveChat:()=>ctx().saveChat(),
                 });
-                saved=true;
             }catch(error){expectedText=text;throw error;}
             if(!current())return;
             if(secondaryRequestPreview?.message===message)secondaryRequestPreview.text=plan.text;
@@ -370,7 +368,7 @@ export function createSecondaryGeneration({
                 }
                 return;
             }
-            if(!message||message.role==='tool'||!text||text==='...')return;
+            if(!message||message.role==='tool'||!text||text==='...'||isPendingSwipe(message))return;
             if(session.finalReply&&session.finalReply!==message &&
                 (session.finalIndex!==host.chat.length-1 || session.finalSwipe!==(message.swipe_id??0) || session.finalReply.mes!==message.mes))return;
             if(!isNewSecondaryReply(session,message))return;

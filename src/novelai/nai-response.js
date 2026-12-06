@@ -72,8 +72,6 @@ export async function unzipNAIPNG(bytes, { loadZip = loadJSZip } = {}) {
     return bytesToBase64(imageBytes);
 }
 
-export const bytesBase64 = bytesToBase64;
-
 // Called after the response/queue release boundary. Parse errors never retry.
 export async function parseNAIImage(bytes, { unzipPNG, secrets = [] } = {}) {
     bytes = new Uint8Array(bytes);
