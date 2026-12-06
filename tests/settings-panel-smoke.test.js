@@ -62,6 +62,14 @@ test('actual extension startup, navigation, resource updates, source rollback an
  assert.equal(await page.evaluate(()=>window.preview.settings.tagSource),'secondary');
  assert.equal(await start.inputValue(),'custom###');
  assert.equal(await page.getByRole('button',{name:'保存酒馆宏',exact:true}).count(),0);
+ const secondaryUrl=page.getByRole('textbox',{name:'副API 地址',exact:true});
+ await secondaryUrl.fill('https://example.invalid/v1/chat/completions');
+ await source.selectOption('builtin');
+ await persona.waitFor();
+ assert.equal(await page.evaluate(()=>window.preview.settings.secondaryTagAPI?.url),undefined);
+ await source.selectOption('secondary');
+ await secondaryUrl.waitFor();
+ assert.equal(await secondaryUrl.inputValue(),'https://example.invalid/v1/chat/completions');
  await nav.getByRole('button',{name:'生成',exact:true}).click();
  assert.deepEqual(await page.getByRole('combobox',{name:'生成模式',exact:true}).locator('option').allTextContents(),
   ['手动生图','回复后自动生图']);

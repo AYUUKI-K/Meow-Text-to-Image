@@ -14,7 +14,7 @@ export function createResourcesView({
     saveSecondarySettings,secondaryKeyAvailable,listSecondaryModels,saveDrawingRules,
     saveSecondaryPresets,exportSecondaryPreset,lastSecondaryRequest,readRoleBindings,saveRoleBindings,saveCapture,
 }){
-    let roleDraft;
+    let roleDraft,connectionDraft;
 
     const sameRoleScope=(previous,next)=>previous&&previous.metadata===next.metadata&&
         previous.scope.cardId===next.scope.cardId&&previous.scope.chatId===next.scope.chatId;
@@ -173,7 +173,7 @@ export function createResourcesView({
     }
 
     function mount(body){
-        let commitPage,refreshRoleScope;
+        let refreshRoleScope,commitRoles,commitConnection;
         const resources=section(body,'提示词来源');
         const withPromptLock=async run=>{
             const controls=[...body.querySelectorAll('input,textarea,select,button')].map(control=>[control,control.disabled]);
@@ -187,7 +187,7 @@ export function createResourcesView({
         const source=field(resources,'来源',selectedSource(),async value=>{
             if(switching)return;switching=true;source.disabled=true;
             try{
-                await commitPage();
+                await commitPage({switchingSource:true});
                 await withPromptLock(()=>saveSecondarySettings(value));
                 render();
             }
@@ -244,11 +244,13 @@ export function createResourcesView({
             count.onchange=safe(commitRules);orientation.onchange=safe(commitRules);
         }
         if(secondary){
-            const api=section(body,'副API 连接'),connection=settings.secondaryTagAPI||{};
+            const api=section(body,'副API 连接'),saved=settings.secondaryTagAPI;
+            const draft=connectionDraft?.saved===saved?connectionDraft:undefined;
+            const connection=draft?.values??saved??{};
             const url=field(api,'副API 地址',connection.url,()=>{},{wide:true});
             url.placeholder='https://example.com/v1/chat/completions';
             const model=field(api,'副API 模型',connection.model,()=>{});
-            const key=field(api,'副API Key','',()=>{},{wide:true});
+            const key=field(api,'副API Key',draft?.values.key??'',()=>{},{wide:true});
             key.autocomplete='off';key.autocapitalize='none';key.spellcheck=false;
             const remember=field(api,'副API Key 保存',connection.remember!==false?'device':'page',()=>{},{options:[['page','当前标签页'],['device','此设备']]});
             const status=node('p',undefined,'miao-notice');status.setAttribute('role','status');api.append(status);
@@ -281,9 +283,11 @@ export function createResourcesView({
                 finally{fetchModels.textContent='获取模型';}
             });
             fetchModels.setAttribute('aria-haspopup','dialog');
+            const readAPI=()=>({url:url.value.trim(),model:model.value.trim(),key:key.value.trim(),remember:remember.value==='device'});
             const saveAPI=async()=>{
                 await withPromptLock(async()=>{
-                    await saveSecondarySettings('secondary',{url:url.value,model:model.value,key:key.value,remember:remember.value==='device'});
+                    await saveSecondarySettings('secondary',readAPI());
+                    connectionDraft=undefined;
                     url.value=settings.secondaryTagAPI.url;
                     model.value=settings.secondaryTagAPI.model;
                     remember.value=settings.secondaryTagAPI.remember?'device':'page';
@@ -293,7 +297,7 @@ export function createResourcesView({
             };
             action(actions,'保存副API',async()=>{await commitRules();await saveAPI();render();},true);
             const roles=section(body,'当前存档的角色 tag');
-            let roleSnapshot,commitRoles;
+            let roleSnapshot;
             refreshRoleScope=(snapshot=readRoleBindings())=>{
                 if(sameRoleScope(roleSnapshot,snapshot)&&roleSnapshot.available===snapshot.available)return;
                 roleSnapshot=snapshot;
@@ -301,29 +305,33 @@ export function createResourcesView({
             };
             refreshRoleScope();
             renderSecondaryPresets(body,withPromptLock);
-            const capture=section(body,'捕捉标签');
-            const start=field(capture,'起始标签',settings.startTag,()=>{});
-            const end=field(capture,'结束标签',settings.endTag,()=>{});
-            action(capture,'保存捕捉标签',()=>withPromptLock(()=>saveCapture(start.value,end.value)));
-            commitPage=async()=>{
-                const saveArchiveRoles=commitRoles;
-                await commitRules();
+            commitConnection=async switchingSource=>{
                 const saved=settings.secondaryTagAPI;
-                if(url.value.trim()!==(saved?.url??'')||model.value.trim()!==(saved?.model??'')||
-                    key.value.trim()||(remember.value==='device')!==(saved?.remember!==false))await saveAPI();
-                if(start.value!==settings.startTag||end.value!==settings.endTag)await saveCapture(start.value,end.value);
-                await saveArchiveRoles();
+                const values=readAPI();
+                if(switchingSource)connectionDraft={saved,values};
+                else if(values.url!==(saved?.url??'')||values.model!==(saved?.model??'')||
+                    values.key||values.remember!==(saved?.remember!==false))await saveAPI();
             };
-        }else{
-            const capture=section(body,'捕捉标签');
-
-            const start=field(capture,'起始标签',settings.startTag,()=>{});start.placeholder='image###';
-            const end=field(capture,'结束标签',settings.endTag,()=>{});end.placeholder='###';
-            const sample=node('pre',undefined,'miao-capture-sample');
-            const updateSample=()=>{sample.textContent=start.value+'\nprompt\n'+end.value;};start.addEventListener('input',updateSample);end.addEventListener('input',updateSample);updateSample();capture.append(sample);
-            commitPage=async()=>{await commitRules();await worldMacrosView?.commit();if(start.value!==settings.startTag||end.value!==settings.endTag)await saveCapture(start.value,end.value);};
         }
 
+        const capture=section(body,'捕捉标签');
+        const start=field(capture,'起始标签',settings.startTag,()=>{});
+        const end=field(capture,'结束标签',settings.endTag,()=>{});
+        if(secondary){
+            action(capture,'保存捕捉标签',()=>withPromptLock(()=>saveCapture(start.value,end.value)));
+        }else{
+            start.placeholder='image###';end.placeholder='###';
+            const sample=node('pre',undefined,'miao-capture-sample');
+            const updateSample=()=>{sample.textContent=start.value+'\nprompt\n'+end.value;};start.addEventListener('input',updateSample);end.addEventListener('input',updateSample);updateSample();capture.append(sample);
+        }
+        const commitPage=async({switchingSource=false}={})=>{
+            const saveArchiveRoles=commitRoles;
+            await commitRules();
+            if(secondary)await commitConnection(switchingSource);
+            else await worldMacrosView?.commit();
+            if(start.value!==settings.startTag||end.value!==settings.endTag)await saveCapture(start.value,end.value);
+            await saveArchiveRoles?.();
+        };
 
         const pack=section(body,'提示词与正则'),resourceStatus=node('p',undefined,'miao-notice');
         resourceStatus.setAttribute('role','status');pack.append(resourceStatus);

@@ -1,9 +1,9 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createKeyVault,saveCurrentKey} from '../src/novelai/direct-key.js';
 import {saveCustomConnection} from '../src/novelai/nai-connection.js';
-function memoryIndexedDB(){
+function memoryIndexedDB(canWrite=()=>true){
     const keys=new Map();let exists=false;
-    const db={createObjectStore(){},close(){},transaction(){const tx={objectStore:()=>Object.fromEntries(['get','put','delete'].map(method=>[method,(value,id)=>{const request={};queueMicrotask(()=>{if(method==='get')request.result=keys.get(value);if(method==='put')keys.set(id,value);if(method==='delete')keys.delete(value);request.onsuccess?.();queueMicrotask(()=>tx.oncomplete?.());});return request;}] ))};return tx;}};
+    const db={createObjectStore(){},close(){},transaction(_table,mode){if(mode==='readwrite'&&!canWrite())throw Error('fixture storage is read-only');const tx={objectStore:()=>Object.fromEntries(['get','put','delete'].map(method=>[method,(value,id)=>{const request={};queueMicrotask(()=>{if(method==='get')request.result=keys.get(value);if(method==='put')keys.set(id,value);if(method==='delete')keys.delete(value);request.onsuccess?.();queueMicrotask(()=>tx.oncomplete?.());});return request;}] ))};return tx;}};
     return {open(){const request={result:db};queueMicrotask(()=>{if(!exists){exists=true;request.onupgradeneeded?.();}request.onsuccess?.();});return request;}};
 }
 test('save then enable remember persists the existing key across vault reloads and isolates users',async()=>{
@@ -47,11 +47,23 @@ test('custom credential has an independent persistent slot and never calls the o
     await custom.clear();assert.equal(await official.get(),'official-token');
     assert.equal(await createKeyVault(customScope,{indexedDBImpl}).get(),'');
 });
-test('IDB open failure falls back gracefully in non-persistent mode and clear',async()=>{
+test('IDB open failure allows session-only use and clears memory even if device deletion is unconfirmed',async()=>{
     const brokenIDB={open(){const request={error:new Error('blocked')};queueMicrotask(()=>request.onerror?.());return request;}};
     const vault=createKeyVault('idb-fail',{indexedDBImpl:brokenIDB});
     await vault.set('session-only-token',false);
     assert.equal(await vault.get(),'session-only-token');
-    await vault.clear();
+    await assert.rejects(vault.clear(),/无法确认已清除设备保存的 Key/);
     assert.equal(await vault.get(),'');
+});
+test('clearing a saved key rejects when persistent storage becomes read-only and succeeds after recovery',async()=>{
+    let writable=true;
+    const indexedDBImpl=memoryIndexedDB(()=>writable);
+    const vault=createKeyVault('a',{indexedDBImpl});
+    await vault.set('fixture-key',true);
+    writable=false;
+    await assert.rejects(vault.clear(),/无法确认已清除设备保存的 Key/);
+    assert.equal(await createKeyVault('a',{indexedDBImpl}).get(),'fixture-key');
+    writable=true;
+    await vault.clear();
+    assert.equal(await createKeyVault('a',{indexedDBImpl}).get(),'');
 });

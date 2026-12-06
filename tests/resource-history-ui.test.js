@@ -47,7 +47,8 @@ test('resource upgrade preserves persona/options; TT retention protects examples
   assert.deepEqual(status.selected,[editedName]);
   await page.locator('#miao-nai-menu').click();
   await page.locator('.miao-overview').getByRole('button',{name:'资源',exact:true}).click();
-  assert.equal(await page.getByText(`酒馆未能删除旧世界书「${deniedName}」（HTTP 403）。`,{exact:true}).isVisible(),true);
+  const cleanupFailure=page.getByText(`酒馆未能删除旧世界书「${deniedName}」（HTTP 403）。`,{exact:true});
+  assert.equal(await cleanupFailure.isVisible(),true);
   assert.ok(await page.evaluate(name=>Boolean(window.preview.worlds[name]),deniedName));
   assert.deepEqual(await page.evaluate(()=>window.miaoTestToasts.filter(toast=>toast.type==='warning')),[]);
   const persona=page.getByRole('textbox',{name:'人格（setvar）',exact:true});
@@ -65,8 +66,11 @@ test('resource upgrade preserves persona/options; TT retention protects examples
   await persona.fill('NEW_PERSONA');
   await page.getByRole('button',{name:'保存酒馆宏',exact:true}).click();
   await page.waitForFunction(()=>Object.values(window.preview.settings.builtinDrawing.macros).includes('NEW_PERSONA'));
+  await page.evaluate(()=>window.miaoFixtureDeniedWorld='');
   await page.getByRole('button',{name:'更新资源',exact:true}).click();
   await page.waitForFunction(version=>window.preview.settings.resourceVersion===version,RESOURCE_VERSION);
+  await page.waitForFunction(name=>!window.preview.worlds[name],deniedName);
+  await cleanupFailure.waitFor({state:'hidden'});
   await persona.waitFor();
   assert.equal(await persona.inputValue(),'NEW_PERSONA');
   assert.equal(await title.isChecked(),true);

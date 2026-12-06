@@ -53,6 +53,16 @@ test('identical tags at two positions never borrow another position by prompt fa
     writeSwipeImage(message,0,'1:cat',{...first,url:'separate.png'});
     assert.equal(readSwipeImage(message,0,'0:cat').url,'first.png');assert.equal(readSwipeImage(message,0,'1:cat').url,'separate.png');
 });
+test('identical main and secondary prompts keep separate records through lookup, writes and migration',()=>{
+    const main='body:0:cat',secondary='secondary:0:cat';
+    const message={swipe_id:0,extra:{}};
+    writeSwipeImage(message,0,secondary,first);
+    assert.equal(readSwipeImage(message,0,main,true),undefined);
+    writeSwipeImage(message,0,main,first);
+    assert.deepEqual(swipeImageRecords(message).map(record=>record.slot),[secondary,main]);
+    const migrated={extra:message.extra};
+    assert.deepEqual(swipeImageRecords(migrated).map(record=>record.slot),[secondary,main]);
+});
 test('legacy duplicate prompts migrate individually into stable body positions',()=>{
     const message={swipe_id:0,extra:{}};writeSwipeImage(message,0,'1:cat',first);writeSwipeImage(message,0,'2:cat',{...first,url:'other.png'});
     assert.equal(readSwipeImage(message,0,'body:0:cat',false,'1:cat').url,'first.png');

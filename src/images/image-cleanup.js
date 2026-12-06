@@ -10,6 +10,20 @@ function isReservedSampleOrFavorite(image) {
     );
 }
 
+function historyImagePath(url, base) {
+    if (!url) return null;
+    try {
+        return localImagePath(url, base);
+    } catch {
+        // Preserve protection when the same installation is opened on another host.
+        return canonicalLocalImagePath(url, base);
+    }
+}
+
+function cleanupCandidatePath(image, base) {
+    return isReservedSampleOrFavorite(image) ? null : historyImagePath(image?.url, base);
+}
+
 export function protectedImagePaths({ profiles = [], favorites = [], base } = {}) {
     const urls = [
         ...profiles.map(profile => profile?.preview?.url),
@@ -17,27 +31,15 @@ export function protectedImagePaths({ profiles = [], favorites = [], base } = {}
     ];
     const paths = new Set();
     for (const url of urls) {
-        if (!url) continue;
-        try {
-            paths.add(localImagePath(url, base));
-        } catch {
-            // Preserve protection across origin/host switches (e.g. LAN IP -> localhost).
-            const fallback = canonicalLocalImagePath(url, base);
-            if (fallback) paths.add(fallback);
-        }
+        const path = historyImagePath(url, base);
+        if (path) paths.add(path);
     }
     return paths;
 }
 
-export function isProtectedHistoryImage(image, { profiles = [], favorites = [], base } = {}) {
-    if (isReservedSampleOrFavorite(image)) return true;
-    try {
-        return protectedImagePaths({ profiles, favorites, base }).has(localImagePath(image.url, base));
-    } catch {
-        const fallback = canonicalLocalImagePath(image?.url, base);
-        if (!fallback) return true;
-        return protectedImagePaths({ profiles, favorites, base }).has(fallback);
-    }
+export function isProtectedHistoryImage(image, options = {}) {
+    const path = cleanupCandidatePath(image, options.base);
+    return !path || protectedImagePaths(options).has(path);
 }
 
 export function planHistoryCleanup(images, { days, now = Date.now(), profiles = [], favorites = [], base } = {}) {
@@ -47,20 +49,13 @@ export function planHistoryCleanup(images, { days, now = Date.now(), profiles = 
     const cutoff = now - days * 86400000;
     const protectedPaths = protectedImagePaths({ profiles, favorites, base });
     const eligible = [];
-    const protectedImages = [];
+    let protectedCount = 0;
     for (const image of images) {
         const time = imageTimestamp(image.name);
         if (time === null || time >= cutoff) continue;
-        let protectedImage = isReservedSampleOrFavorite(image);
-        if (!protectedImage) {
-            try {
-                protectedImage = protectedPaths.has(localImagePath(image.url, base));
-            } catch {
-                const fallback = canonicalLocalImagePath(image.url, base);
-                protectedImage = fallback ? protectedPaths.has(fallback) : true;
-            }
-        }
-        (protectedImage ? protectedImages : eligible).push(image);
+        const path = cleanupCandidatePath(image, base);
+        if (!path || protectedPaths.has(path)) protectedCount++;
+        else eligible.push(image);
     }
-    return { days, cutoff, images: eligible, protectedCount: protectedImages.length };
+    return { days, cutoff, images: eligible, protectedCount };
 }

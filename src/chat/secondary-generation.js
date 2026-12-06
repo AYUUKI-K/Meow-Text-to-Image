@@ -7,7 +7,7 @@ import { filterDrawingWorldEntries } from '../resources/resources.js';
 import { planSecondaryUpdate, saveSecondaryUpdate } from './secondary-application.js';
 import { expandRoleTags, numberedReply, roleList } from './secondary-placement.js';
 import { prepareSecondaryChat, readSecondaryTags, secondaryProfiles } from './secondary-tags.js';
-import { assistantMessage } from './visible-message.js';
+import { assistantMessage, isPendingSwipe } from './visible-message.js';
 
 const secondaryTagTimeoutMs=5*60*1000;
 
@@ -355,7 +355,7 @@ export function createSecondaryGeneration({
             const processor=host.streamingProcessor;
             const matchingProcessor=processor?.messageId===host.chat.length-1?processor:null;
             const text=message?.mes?.trim();
-            const awaitingBody=session.ended&&(!message||(message.role!=='tool'&&(!text||text==='...')));
+            const awaitingBody=session.ended&&(!message||(message.role!=='tool'&&(!text||text==='...'||isPendingSwipe(message))));
             if(awaitingBody||matchingProcessor?.isFinished===false||session.streaming&&!session.finalReply&&!(session.ended&&matchingProcessor?.isFinished===true)){
                 if(session.ended||session.finalReply){
                     session.waitSince??=Date.now();
@@ -385,7 +385,7 @@ export function createSecondaryGeneration({
     function receiveSecondaryReply(event,messageId,type){
         const host=ctx(),index=Number(messageId);
         const message=host.chat[index];
-        if(!message||message!==latestImageMessage(host.chat)||message.role==='tool')return;
+        if(!message||message!==latestImageMessage(host.chat)||message.role==='tool'||isPendingSwipe(message))return;
         const stopped=stoppedSecondaryStream(host,index);
         if(['first_message','quiet','impersonate'].includes(type)||stopped){
             knownSecondaryFloors.add(message);

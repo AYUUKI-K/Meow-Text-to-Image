@@ -11,7 +11,7 @@ export function createKeyVault(scope, { indexedDBImpl = globalThis.indexedDB, ta
         }
     };
 
-    function writeTab(value) {
+    function writeTab(value, confirmRemoval = false) {
         if (!tabStorage) return;
         try {
             const storage = tabStorage();
@@ -21,6 +21,7 @@ export function createKeyVault(scope, { indexedDBImpl = globalThis.indexedDB, ta
             if (value) {
                 throw Error('无法把 Key 保存到当前标签页，请改为「此设备」');
             }
+            if (confirmRemoval) throw Error('无法确认已清除当前标签页保存的 Key，请检查浏览器存储权限');
         }
     }
 
@@ -119,14 +120,14 @@ export function createKeyVault(scope, { indexedDBImpl = globalThis.indexedDB, ta
         },
         forgetPersistent,
         async clear() {
+            sessionKey = '';
             try {
-                await set('');
+                writeTab('', true);
             } finally {
-                sessionKey = '';
                 try {
-                    writeTab('');
-                } catch {
-                    // Tab storage may already be unavailable.
+                    await forgetPersistent();
+                } catch (cause) {
+                    throw Error('无法确认已清除设备保存的 Key，请检查浏览器存储权限后重试', { cause });
                 }
             }
         },

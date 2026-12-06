@@ -10,7 +10,7 @@ import {matchingBlocks} from './image-task-target.js';
 
 export function createChatImageCards({
     settings,el,guard,currentChat,saveChat,blocks,identity,taskFor,
-    state,liveMessage,saveImageFold,generate,tagEditor,resolvedTheme,bindImage,
+    state,liveMessage,saveImageFold,generate,tagEditor,bindImage,
     showPrompt,openSettings,draftFromImage,downloadImage,openImage,deleteImages,notices,
 }){
     const cardBindings=new WeakMap();
@@ -61,14 +61,14 @@ export function createChatImageCards({
         const favorites=favoritesEnabled(settings),rerollClicks=settings.rerollClicks===3?3:2;
         const status=String(selected)+':'+versions.map(version=>version.url+':'+!!version.deleted).join('|')+
             ':'+(task?.status||'')+':'+rerollClicks+':favorites='+favorites+':collapsed='+collapsed;
-        return {key,prompt,source,occurrence,task,current,collapsed,imageURL,versionLabel,favorites,status,theme:resolvedTheme()};
+        return {key,prompt,source,occurrence,task,current,collapsed,imageURL,versionLabel,favorites,status};
     }
 
     function makeCard(message,block,{eager=false,view=describeCard(message,block)}={}) {
-        const {key,prompt,source,occurrence,task,current,collapsed,versionLabel,favorites,status,theme}=view;
+        const {key,prompt,source,occurrence,task,current,collapsed,versionLabel,favorites,status}=view;
         const card=el('div',undefined,'miao-image-card');
         const cardChat=currentChat(),cardSwipe=message.swipe_id??0;
-        card.dataset.theme=theme;
+        card.dataset.theme='host';
         card.dataset.miaoKey=key;
         card.dataset.miaoPrompt=prompt;
         card.dataset.miaoSource=source;

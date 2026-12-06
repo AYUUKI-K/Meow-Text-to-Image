@@ -107,7 +107,6 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
                         existing.find(n=>!used.has(n)&&n.dataset.miaoKey===view.key)||candidates[0];
                     if(old){
                         used.add(old);
-                        old.dataset.theme=view.theme;
                         const bound=bindingFor(old),controls=[...old.querySelectorAll('img,button')];
                         const boundHere=bound?.message===message&&bound.block.start===block.start&&bound.block.raw===block.raw&&bound.block.egg===block.egg&&bound.block.title===block.title&&
                             bound.controls.length===controls.length&&bound.controls.every(n=>old.contains(n));

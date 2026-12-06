@@ -19,7 +19,7 @@ export function createSettingsPanel({
     settings,save,persistSettings,confirmDeleteProfiles,confirmCustomVibeOrigin,exportPromptFile,
     restorePromptPreview,refreshProfilePreview,getPreviewState,initialTab,initialFavorite,favorites,
     saveFavorite,removeFavorite,generateFavorite,sceneFromImage,collectImage,getResourceStatus,
-    checkResources,theme,onChange,onError,saveKey,saveCustomConnection,testImage,installDefaults,
+    checkResources,onChange,onError,saveKey,saveCustomConnection,testImage,installDefaults,
     installWorld,installRegex,listDrawingWorlds,saveCustomDrawingWorld,readWorldOptions,saveWorldOptions,
     readWorldMacroSettings,saveWorldMacroSettings,saveSecondarySettings,secondaryKeyAvailable,
     listSecondaryModels,saveDrawingRules,saveSecondaryPresets,exportSecondaryPreset,lastSecondaryRequest,
@@ -31,6 +31,7 @@ export function createSettingsPanel({
     const memory=panelMemory.get(settings)||{galleryTop:0};panelMemory.set(settings,memory);
     const {node,safe,section,action,field,showPreparedFile}=createPanelHelpers(onError);
     const root=node('section',undefined,'miao-settings');root.id='miao-nai-settings';
+    root.dataset.theme='host';
     const versionLabel=node('span','版本读取中…','miao-version');
     const updateBox=node('div',undefined,'miao-update-status');updateBox.setAttribute('aria-live','polite');
     const state={
@@ -217,7 +218,7 @@ export function createSettingsPanel({
         const scroller=root.closest('.popup-content'),outerTop=scroller?.scrollTop;
         const positions=new Map([...root.querySelectorAll('[data-scroll-key]')].map(item=>[item.dataset.scrollKey,{top:item.scrollTop,left:item.scrollLeft}]));
         state.paintPreviews=()=>{};resourcePage=null;ensureProfileIds(settings.profiles);reconcileProfileSelection(settings);
-        root.replaceChildren();root.dataset.theme=theme();root.dataset.section=activeTab;root.dataset.favoritesEnabled=String(favoritesEnabled(settings));
+        root.replaceChildren();root.dataset.section=activeTab;root.dataset.favoritesEnabled=String(favoritesEnabled(settings));
         let commitPage=async()=>{},afterSave=()=>{};
 
         const header=node('header',undefined,'miao-header'),titles={overview:'喵喵文生图',generation:'生成',config:'配置',vibes:'Vibe',resources:'资源',images:'图库',favorites:'收藏'};

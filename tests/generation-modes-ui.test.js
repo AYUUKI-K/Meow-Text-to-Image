@@ -28,11 +28,12 @@ test('manual, after-reply and stream generation avoid duplicate, historical and 
     });
     assert.equal(historyReads,0,'manual generation must not scan existing messages when the reply starts');
    }
-   await page.evaluate(async()=>{const p=window.preview;await p.emit('GENERATION_STARTED','normal',{});p.chat.push({name:'Reply fixture',mes:'<think>image###ignore reasoning###'});window.drawGenerationFixture();await p.emit('STREAM_TOKEN_RECEIVED');});
+   await page.evaluate(async()=>{const p=window.preview;await p.emit('GENERATION_STARTED','normal',{});p.chat.push({name:'Reply fixture',mes:'...'});window.drawGenerationFixture();await p.emit('CHARACTER_MESSAGE_RENDERED',2);p.chat.at(-1).mes='<think>image###ignore reasoning###';window.drawGenerationFixture();await p.emit('STREAM_TOKEN_RECEIVED');});
    await page.waitForTimeout(60);assert.equal(await page.evaluate(()=>window.preview.calls.length),0);
    await page.evaluate(async()=>{const p=window.preview;p.chat.at(-1).mes+='</think>image###one###image###partial';window.drawGenerationFixture();await p.emit('STREAM_TOKEN_RECEIVED');await p.emit('STREAM_TOKEN_RECEIVED');});
    if(mode==='stream')await page.waitForFunction(()=>window.preview.calls.length===1);
    else{await page.waitForTimeout(60);assert.equal(await page.evaluate(()=>window.preview.calls.length),0);}
+   await page.evaluate(()=>window.preview.emit('CHARACTER_MESSAGE_RENDERED',2));
    await page.evaluate(async()=>{const p=window.preview;p.chat.at(-1).mes='image###one###image###two###';window.drawGenerationFixture();await p.emit('STREAM_TOKEN_RECEIVED');await p.emit('STREAM_TOKEN_RECEIVED');});
    if(mode==='stream')await page.waitForFunction(()=>window.preview.calls.length===2);
    else{await page.waitForTimeout(60);assert.equal(await page.evaluate(()=>window.preview.calls.length),0);}
@@ -68,6 +69,38 @@ test('manual, after-reply and stream generation avoid duplicate, historical and 
    await automatic.waitForFunction(()=>!!window.preview.chat.at(-1).miao_nai_image_swipes?.[0]?.['body:0:reused scene']);
   }
   await automatic.close();
+  const swipe=await prepare('manual');
+  await swipe.evaluate(async()=>{
+   const p=window.preview,message=p.chat[1];
+   message.swipes=[message.mes];
+   message.swipe_id=1;
+   // SillyTavern replaces the displayed text before updating the message's raw text.
+   document.querySelector('[mesid="1"] .mes_text').textContent='...';
+   p.chat[0].mes='image###render checkpoint###';
+   document.querySelector('[mesid="0"] .mes_text').textContent=p.chat[0].mes;
+   await p.emit('MESSAGE_SWIPED',1);
+   await p.emit('GENERATION_STARTED','swipe',{});
+  });
+  await swipe.locator('[mesid="0"] .miao-image-card[data-miao-prompt="render checkpoint"]').waitFor();
+  assert.equal(await swipe.locator('[mesid="1"] .mes_text').innerText(),'...','a pending swipe must not display the previous reply’s prompts');
+  await swipe.evaluate(async()=>{
+   const p=window.preview,message=p.chat[1];
+   message.mes='image###new swipe scene###';
+   message.swipes[1]=message.mes;
+   window.drawGenerationFixture();
+   await p.emit('CHARACTER_MESSAGE_RENDERED',1,'swipe');
+   await p.emit('GENERATION_ENDED');
+  });
+  await swipe.locator('[mesid="1"] .miao-image-card[data-miao-prompt="new swipe scene"]').waitFor();
+  await swipe.evaluate(async()=>{
+   const p=window.preview,message=p.chat[1];
+   message.swipe_id=0;message.mes=message.swipes[0];
+   window.drawGenerationFixture();
+   await p.emit('MESSAGE_SWIPED',1);
+  });
+  await swipe.locator('[mesid="1"] .miao-image-card[data-miao-prompt="history"]').waitFor();
+  assert.equal(await swipe.evaluate(()=>window.preview.calls.length),0);
+  await swipe.close();
   // Deleting a message while its image is in flight cannot retarget that image.
   const manual=await prepare('manual');
   await manual.evaluate(async()=>{const p=window.preview;p.chat[1].mes='image###same scene###';p.holdImage=true;window.drawGenerationFixture();await p.emit('MESSAGE_UPDATED',1);});

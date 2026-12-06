@@ -24,7 +24,7 @@ import {summarizeError} from './src/platform/error-summary.js';
 import {promptFileData,promptBundleData,promptFilename,PROMPT_FILE_LIMIT,PROMPT_BUNDLE_LIMIT} from './src/prompts/prompt-files.js';
 import {editedTag} from './src/prompts/tag-edit.js';
 import {secondaryEnabled,manualSecondaryGeneration,secondaryConnection,secondaryChatURL,requestSecondaryModels,secondaryPattern} from './src/prompts/secondary-tags.js';
-import {visibleAssistantMessage} from './src/chat/visible-message.js';
+import {isPendingSwipe,visibleAssistantMessage} from './src/chat/visible-message.js';
 import {readSecondaryLibrary,secondaryPresetFile} from './src/prompts/secondary-presets.js';
 import {readSecondaryTags,writeSecondaryTags,removeSecondarySwipe,secondaryBlocks} from './src/chat/secondary-tags.js';
 import {captureMacroValues,expandRoleTags,roleList} from './src/chat/secondary-placement.js';
@@ -115,7 +115,7 @@ settings.endTag=String(settings.endTag||'').trim()||'###';
 // The visible delimiters are authoritative, including for legacy saved patterns.
 settings.pattern=delimiterPattern(settings.startTag,settings.endTag);
 const running=new Map();
-let queue=Promise.resolve(),streamActive=false,timer,streamScanTimer=null,autoScheduled=false,generationChat=null,settingsHost=null;
+let queue=Promise.resolve(),streamActive=false,renderTimer,streamScanTimer=null,generationChat=null,settingsHost=null;
 let settingsPopup=null,autoSession=null,floatingDispose=()=>{};
 const save=()=>ctx().saveSettingsDebounced();
 const enqueue=run=>{const job=queue.then(run);queue=job.catch(()=>{});return job;};
@@ -161,6 +161,10 @@ const {preparePromptGroups,initializeLegacyWorlds,drawingEggMarker,builtinOutput
 const mainOutputOptions=()=>settings.tagSource==='builtin'
     ?builtinOutput()??drawingOptions(settings.promptConfig)
     :{...drawingOptions(settings.promptConfig),count:{max:Infinity}};
+async function cleanLegacyWorlds(){
+    try{await initializeLegacyWorlds();legacyWorldCleanupError='';}
+    catch(error){legacyWorldCleanupError=error.message;}
+}
 const profilePreviews=createProfilePreviews({profiles:()=>settings.profiles,library:()=>settings.vibeLibrary,prompt:()=>settings.samplePrompt,onQueued:()=>notices.info('例图已加入生图队列','喵喵文生图'),enqueue,generate:(request,{onStatus,...scope},canContinue)=>submitImage(request,scope,{canContinue,onStatus}),saveImage:(data,scope)=>saveGeneratedImage(data,scope.folder,`sample-${Date.now()}-${randomId()}`),persist:persistSettings,onChange:()=>settingsHost?.dispatchEvent(new Event('miao-profile-previews')),onError:error=>generationError(error)});
 const directUser=getCurrentUserHandle(),directVault=createKeyVault(directUser);
 const customVault=createKeyVault(JSON.stringify([directUser,'custom-novelai']));
@@ -197,7 +201,9 @@ const generationError=error=>notices.error(summarizeError(error).brief,errorTitl
 
 function reasoningFormat(){const r=ctx().powerUserSettings?.reasoning||{};return {prefix:ctx().substituteParams?.(r.prefix||'')??r.prefix,suffix:ctx().substituteParams?.(r.suffix||'')??r.suffix};}
 function blocks(message,swipe=message.swipe_id??0){
-    const text=(message.swipe_id??0)===swipe?message.mes:message.swipes?.[swipe];
+    const current=(message.swipe_id??0)===swipe;
+    if(current&&isPendingSwipe(message))return [];
+    const text=current?message.mes:message.swipes?.[swipe];
     if(typeof text!=='string')return [];
     const main=parseBodyBlocks(text,settings.pattern,reasoningFormat());
     return [...main,...secondaryBlocks(message,swipe,text,main.length)];
@@ -393,8 +399,6 @@ async function saveDrawingRules(values){
     await savePromptConfig(withDrawingOptions(settings.promptConfig,values));
     secondaryGeneration.cancel();
 }
-function resolvedTheme(){return 'host';}
-function applyTheme(){document.querySelectorAll('.miao-settings,.miao-image-card').forEach(n=>n.dataset.theme=resolvedTheme());}
 async function testImage() {
     try{
         const request=buildRequest(settings.profiles[settings.active],'1girl, adult woman, white dress, flower garden, sunlight');
@@ -578,7 +582,7 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
         confirmCustomVibeOrigin:({generationOrigin,encodeOrigin})=>confirmSettings(`在线编码将使用同一个 API Key。生图站点：${generationOrigin}\n编码站点：${encodeOrigin}\n只有在你信任该编码站点时才继续保存。`,'确认跨站点 Vibe 编码',{confirmLabel:'确认并保存'}),
         removeFavorite:async id=>{if(!await confirmSettings('删除这条收藏？图片文件会保留。','删除收藏'))return false;await favorites.remove(id);return true;},
         collectImage:url=>openSettings('favorites',draftFromImage(url)),
-        getResourceStatus:()=>({...resourceUpdater.snapshot(),legacyWorldCleanupError}),checkResources:resourceUpdater.check,theme:resolvedTheme,onTheme:applyTheme,onError:errorPopup,
+        getResourceStatus:()=>({...resourceUpdater.snapshot(),legacyWorldCleanupError}),checkResources:resourceUpdater.check,onError:errorPopup,
         confirmDeleteProfiles:profiles=>{const question=el('div'),list=el('ul',undefined,'miao-delete-profile-list');question.append(el('p',`删除选中的 ${profiles.length} 个串？`));for(const profile of profiles)list.append(el('li',profile.name));question.append(list,el('p','只移除配置，保留已保存的例图文件和聊天图片。'));return confirmSettings(question,`删除 ${profiles.length} 个串`);},
         refreshProfilePreview:(profile,options)=>profilePreviews.refresh(profile,{...options,scope:{folder:validateFolder(settings.folder),...generationOptions(settings)}}),getPreviewState:profile=>profilePreviews.state(profile),
         exportPromptFile,restorePromptPreview:async(preview,profile)=>{
@@ -593,7 +597,8 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
         },
         saveKey:async(input,{notify=true}={})=>{await saveCurrentKey({input,vault:directVault,settings,writeServerKey:key=>writeSecret(SECRET_KEYS.NOVEL,key),fingerprint:fingerprintKey,save});if(notify)notices.success(settings.rememberDirectKey?'NAI Key 已保存到酒馆和当前设备，刷新后可继续使用':'NAI Key 已保存，直连 Key 已暂存于当前页面');},
         saveCustomConnection:async(values,{notify=true}={})=>{if(getCurrentUserHandle()!==directUser)throw Error('酒馆用户已切换，请刷新页面后重试');await saveCustomConnection({settings,vault:customVault,...values,fingerprint:fingerprintKey,save});if(notify)notices.success('自定义连接已保存');},
-        saveSecondarySettings,listSecondaryModels,saveDrawingRules,listDrawingWorlds,saveCustomDrawingWorld,readWorldOptions,saveWorldOptions,readWorldMacroSettings,saveWorldMacroSettings,readRoleBindings:roleBindingSnapshot,saveRoleBindings,testImage,installDefaults,installWorld,installRegex,listImages,deleteImages,cleanOldImages,changeFolder,saveCapture,queueStatus,openImage,downloadImages,bindImage,
+        installDefaults:async()=>{await installDefaults();if(legacyWorldCleanupError)await cleanLegacyWorlds();},
+        saveSecondarySettings,listSecondaryModels,saveDrawingRules,listDrawingWorlds,saveCustomDrawingWorld,readWorldOptions,saveWorldOptions,readWorldMacroSettings,saveWorldMacroSettings,readRoleBindings:roleBindingSnapshot,saveRoleBindings,testImage,installWorld,installRegex,listImages,deleteImages,cleanOldImages,changeFolder,saveCapture,queueStatus,openImage,downloadImages,bindImage,
         secondaryKeyAvailable:()=>settings.secondaryTagAPI?.url?secondaryVault(settings.secondaryTagAPI.url).get().then(Boolean):false,
         saveSecondaryPresets:library=>saveSecondarySettings('secondary',undefined,library),
         exportSecondaryPreset:preset=>{const {blob,name}=secondaryPresetFile(preset);return prepareFileDownload(blob,name);},
@@ -650,7 +655,7 @@ async function extractVisibleReplyTags(){
     const message=visibleAssistantMessage(host.chat,document.getElementById('chat'),viewport?.offsetTop??0,viewport?.height??window.innerHeight);
     if(!message){notices.info('请滚动到要生成绘图提示词的 AI 回复','喵喵文生图');return;}
     const index=host.chat.indexOf(message),processor=host.streamingProcessor,text=message.mes?.trim();
-    if(!text||text==='...'||(processor?.messageId===index&&processor.isFinished===false)||
+    if(!text||text==='...'||isPendingSwipe(message)||(processor?.messageId===index&&processor.isFinished===false)||
         (message===latestImageMessage(host.chat)&&streamActive&&generationChat===currentChat())){
         notices.info('请等待本楼回复完成','喵喵文生图');return;
     }
@@ -663,6 +668,7 @@ async function autoLatest({implicitEgg=true}={}){
     if(!message||!canAutoGenerate(ctx().chat,message,settings.mode,generationChat===currentChat()))return;
     const marker=await session.marker;
     if(autoSession!==session||session.chat!==currentChat()||latestImageMessage(ctx().chat)!==message||(message.swipe_id??0)!==swipe)return;
+    if(isPendingSwipe(message))return;
     const output=mainOutputOptions();
     const parsed=parseGenerationBody(message.mes,settings.pattern,reasoningFormat(),marker);
     const streaming=generationChat===currentChat();
@@ -673,6 +679,10 @@ async function autoLatest({implicitEgg=true}={}){
         const id=generationIdentity(message,block);
         if(!session.existing.has(`${ctx().chat.indexOf(message)}:${identity(message,block)}`)&&!session.attempted.has(id)&&!state(message,identity(message,block)))generate(message,block,{automatic:true,egg:settings.eggProfileEnabled&&egg,requiresFinalEggTag});
     }
+}
+function finishAutoSession(options){
+    const session=autoSession;
+    void autoLatest(options).catch(generationError).finally(()=>{if(autoSession===session)autoSession=null;});
 }
 async function refreshSecondaryMessage(message){
     const host=ctx(),index=host.chat.indexOf(message);
@@ -689,9 +699,9 @@ function scanStream(){
     void autoLatest();
 }
 function clearStreamScan(){clearTimeout(streamScanTimer);streamScanTimer=null;}
-function scheduleRender(automatic=false){
-    autoScheduled||=automatic;
-    clearTimeout(timer);timer=setTimeout(()=>guard(()=>{const auto=autoScheduled;autoScheduled=false;renderAll();if(auto)void autoLatest();})(),80);
+function scheduleRender(){
+    clearTimeout(renderTimer);
+    renderTimer=setTimeout(guard(renderAll),80);
 }
 const submitImage=createImageSubmission({
     settings,isCurrentUser:()=>getCurrentUserHandle()===directUser,
@@ -700,7 +710,7 @@ const submitImage=createImageSubmission({
 const chatImageCards=createChatImageCards({
     settings,el,guard,currentChat,saveChat:()=>ctx().saveChat(),
     blocks,identity,taskFor,state,liveMessage,saveImageFold,
-    generate,tagEditor,resolvedTheme,bindImage,showPrompt,openSettings,
+    generate,tagEditor,bindImage,showPrompt,openSettings,
     draftFromImage,downloadImage,openImage,deleteImages,notices,
 });
 const {describeCard,makeCard,bindingFor}=chatImageCards;
@@ -708,7 +718,7 @@ const {render:renderAll}=createChatImageRenderer({
     ctx,el,blocks,describeCard,makeCard,bindingFor,
     feedbackFor:message=>secondaryGeneration.feedbackFor(message),
     isStreaming:message=>streamActive&&generationChat===currentChat()&&message===latestImageMessage(ctx().chat),
-    captureSettings,reasoningFormat,onChatMutation:()=>scheduleRender(false),
+    captureSettings,reasoningFormat,onChatMutation:scheduleRender,
 });
 const secondaryGeneration=createSecondaryGeneration({
     settings,ctx,currentChat,regexEngine,
@@ -718,7 +728,7 @@ const secondaryGeneration=createSecondaryGeneration({
     readEggMarker:()=>eggMarkerCache.read(),
     readKey:url=>secondaryVault(url).get(),
     blocks,imageState:state,generate,notices,
-    onFeedback:()=>scheduleRender(false),refreshCards:renderAll,refreshSecondaryMessage,onError:errorPopup,
+    onFeedback:scheduleRender,refreshCards:renderAll,refreshSecondaryMessage,onError:errorPopup,
 });
 
 async function init() {
@@ -755,7 +765,7 @@ async function init() {
             if(next!==previous){settings.promptConfig=next;await persistSettings();}
         }catch{notices.warning('提示词迁移或保存失败，可在资源页重试保存。','提示词');}
     }
-    try{await initializeLegacyWorlds();}catch(error){legacyWorldCleanupError=error.message;}
+    await cleanLegacyWorlds();
     mountMenu();refreshFloating();save();
     const previousLimit=settings.secondaryTagAPI?.maxTags;
     if(Number.isInteger(previousLimit)&&previousLimit>0){
@@ -773,32 +783,33 @@ async function init() {
     for(const name of ['CHAT_LOADED','MORE_MESSAGES_LOADED','USER_MESSAGE_RENDERED','MESSAGE_RECEIVED','CHARACTER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED','MESSAGE_EDITED'])if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],(messageId,type)=>{
         if(name==='CHAT_LOADED'||name==='MORE_MESSAGES_LOADED')secondaryGeneration.rememberLoadedMessages();
         if(name==='MESSAGE_RECEIVED'||name==='CHARACTER_MESSAGE_RENDERED')secondaryGeneration.receiveReply(name,messageId,type);
-        const latestIndex=ctx().chat.length-1,latestMessage=ctx().chat[latestIndex];
-        const stillStreaming=ctx().streamingProcessor?.messageId===latestIndex&&ctx().streamingProcessor?.isFinished===false;
-        const emptyPlaceholder=!latestMessage?.mes?.trim()||latestMessage.mes.trim()==='...';
-        if(name==='MESSAGE_SWIPED'||(name==='CHARACTER_MESSAGE_RENDERED'&&Number(messageId)===latestIndex&&!stillStreaming&&!emptyPlaceholder)){
+        const {chat,streamingProcessor}=ctx(),latestIndex=chat.length-1;
+        const processor=Number(streamingProcessor?.messageId)===latestIndex?streamingProcessor:null;
+        const text=chat[latestIndex]?.mes?.trim();
+        // A render without a reply type can be a draft. Let GENERATION_ENDED finish it.
+        const finishedReply=name==='CHARACTER_MESSAGE_RENDERED'&&Number(messageId)===latestIndex&&
+            text&&text!=='...'&&!isPendingSwipe(chat[latestIndex])&&processor?.isFinished!==false&&
+            (type||processor?.isFinished===true||!c.eventTypes.GENERATION_ENDED);
+        if(name==='MESSAGE_SWIPED'||finishedReply){
             streamActive=false;generationChat=null;
         }
-        if(name==='CHARACTER_MESSAGE_RENDERED'&&Number(messageId)===latestIndex&&!stillStreaming&&!emptyPlaceholder){
-            const session=autoSession;
-            void autoLatest().finally(()=>{if(autoSession===session&&!generationChat)autoSession=null;});
-        }
+        if(finishedReply)finishAutoSession();
         secondaryGeneration.cancelIfStale();
-        scheduleRender(false);
+        scheduleRender();
     });
     if(c.eventTypes.MESSAGE_SWIPE_DELETED)c.eventSource.on(c.eventTypes.MESSAGE_SWIPE_DELETED,async({messageId,swipeId})=>{
         const message=ctx().chat[messageId],swipeIndex=Number(swipeId);if(!message)return;
         for(const task of running.values())if(liveMessage(task.message,task)===message&&task.swipe>=swipeIndex)task.cancelled=true;
         secondaryGeneration.cancelForSwipeDeletion(message,swipeIndex);
         removeSecondarySwipe(message,swipeIndex);
-        removeSwipeImages(message,swipeIndex);await ctx().saveChat();scheduleRender(false);
+        removeSwipeImages(message,swipeIndex);await ctx().saveChat();scheduleRender();
     });
     c.eventSource.on(c.eventTypes.CHAT_CHANGED,()=>{
         clearStreamScan();
         secondaryGeneration.rememberLoadedMessages();
         settingsHost?.dispatchEvent(new Event('miao-role-scope-changed'));
         streamActive=false;generationChat=null;autoSession=null;secondaryGeneration.chatChanged();
-        scheduleRender(false);setTimeout(()=>{void guard(indexChatImages)();},0);
+        scheduleRender();setTimeout(()=>{void guard(indexChatImages)();},0);
     });
     for(const name of ['CHAT_LOADED','MORE_MESSAGES_LOADED'])if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],()=>setTimeout(()=>guard(indexChatImages)(),0));
     c.eventSource.on(c.eventTypes.GENERATION_STARTED,(type,options,dryRun)=>{
@@ -816,13 +827,15 @@ async function init() {
         clearStreamScan();
         const same=generationChat===currentChat();streamActive=false;generationChat=null;
         secondaryGeneration.generationEnded();
-        renderAll();if(same)void autoLatest();
+        renderAll();if(same)finishAutoSession();
     });
     if(c.eventTypes.GENERATION_STOPPED)c.eventSource.on(c.eventTypes.GENERATION_STOPPED,()=>{
         clearStreamScan();
         const same=generationChat===currentChat(),mode=settings.mode;streamActive=false;generationChat=null;
         secondaryGeneration.generationStopped();
-        scheduleRender(false);if(same&&mode==='stream'&&settings.eggProfileEnabled)void autoLatest({implicitEgg:false});
+        scheduleRender();
+        if(same&&mode==='stream'&&settings.eggProfileEnabled)finishAutoSession({implicitEgg:false});
+        else autoSession=null;
     });
     c.eventSource.on(c.eventTypes.STREAM_TOKEN_RECEIVED,()=>{
         if(generationChat===currentChat())streamActive=true;
@@ -830,7 +843,6 @@ async function init() {
         if(!streamScanTimer)streamScanTimer=setTimeout(()=>{streamScanTimer=null;void guard(scanStream)();},160);
     });
     for(const event of ['SECRET_WRITTEN','SECRET_DELETED','SECRET_ROTATED'])if(c.eventTypes[event])c.eventSource.on(c.eventTypes[event],key=>{if(key===SECRET_KEYS.NOVEL){settings.keyHash='';save();settingsHost?.dispatchEvent(new Event('miao-key-changed'));}});
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
     if(settings.enabled&&!settings.installed)await installDefaults();
     indexChatImages();renderAll();void autoLatest();
     resourceUpdater.check().catch(()=>{});

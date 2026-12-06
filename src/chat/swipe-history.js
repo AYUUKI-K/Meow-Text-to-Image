@@ -2,7 +2,14 @@ const ID='miao_nai_image',STORE='miao_nai_image_swipes';
 export const promptIdentity=prompt=>String(prompt).replace(/\s+/g,' ').trim();
 export const blockSlot=block=>block.secondary?`secondary:${block.secondaryIndex}:${block.prompt}`:`body:${block.bodyIndex}:${block.prompt}`;
 export const slotPrompt=slot=>promptIdentity(slot.replace(/^(?:(?:body|secondary):)?\d+:/,''));
+const samePromptSource=(a,b)=>a.startsWith('secondary:')===b.startsWith('secondary:')&&slotPrompt(a)===slotPrompt(b);
 const containsImage=(record,url)=>record.url===url||record.versions?.some(v=>v.url===url);
+function removeSlot(message,swipe,slot){
+    delete message[STORE]?.[swipe]?.[slot];
+    const key=`${swipe}:${slot}`;
+    delete message.extra?.[ID]?.[key];
+    delete message.swipe_info?.[swipe]?.extra?.[ID]?.[key];
+}
 // ST replaces message.extra when switching/regenerating swipes. This ledger
 // lives on the message itself; mirrors keep native swipe snapshots compatible.
 export function migrateSwipeImages(message){
@@ -11,32 +18,36 @@ export function migrateSwipeImages(message){
         for(const [legacyKey,record] of Object.entries(extra?.[ID]||{})){
             const match=/^(\d+):([\s\S]+)$/.exec(legacyKey);if(!match||!record?.url&&!record?.versions?.length)continue;
             const pages=message[STORE]??={},page=pages[match[1]]??={};
-            if(Object.entries(page).some(([slot,current])=>slot!==match[2]&&slotPrompt(slot)===slotPrompt(match[2])&&containsImage(current,record.url)))continue;
+            if(Object.entries(page).some(([slot,current])=>slot!==match[2]&&samePromptSource(slot,match[2])&&containsImage(current,record.url)))continue;
             if(!page[match[2]]){page[match[2]]=structuredClone(record);changed=true;}
         }
     }
     return changed;
 }
 export function readSwipeImage(message,swipe,slot,allowPromptFallback=false,legacySlot){
-    migrateSwipeImages(message);const page=message[STORE]?.[swipe];if(page?.[slot])return page[slot];
-    const candidates=Object.entries(page||{}).filter(([other])=>slotPrompt(other)===slotPrompt(slot));
-    const previous=legacySlot&&page?.[legacySlot]?[legacySlot,page[legacySlot]]:allowPromptFallback&&candidates.length===1?candidates[0]:null;
-    if(!previous)return undefined;
-    if(slot.startsWith('body:')){
-        delete page[previous[0]];
-        for(const extra of [message.extra,message.swipe_info?.[swipe]?.extra])if(extra?.[ID])delete extra[ID][`${swipe}:${previous[0]}`];
-        writeSwipeImage(message,swipe,slot,previous[1]);
+    migrateSwipeImages(message);
+    const page=message[STORE]?.[swipe];
+    if(page?.[slot])return page[slot];
+    let previous=legacySlot&&page?.[legacySlot]&&samePromptSource(legacySlot,slot)?legacySlot:undefined;
+    if(previous===undefined&&allowPromptFallback){
+        const candidates=Object.keys(page??{}).filter(other=>samePromptSource(other,slot));
+        if(candidates.length===1)previous=candidates[0];
     }
-    return previous[1];
+    if(previous===undefined)return;
+    const record=page[previous];
+    if(slot.startsWith('body:')){
+        removeSlot(message,swipe,previous);
+        writeSwipeImage(message,swipe,slot,record);
+    }
+    return record;
 }
 export function writeSwipeImage(message,swipe,slot,record){
     const pages=message[STORE]??={};(pages[swipe]??={})[slot]=record;
     // Reasoning/formatting can change a raw block's numeric index. A unique
     // matching prompt keeps its existing versions instead of becoming a new card.
-    const aliases=Object.keys(pages[swipe]).filter(other=>other!==slot&&slotPrompt(other)===slotPrompt(slot));
+    const aliases=Object.keys(pages[swipe]).filter(other=>other!==slot&&samePromptSource(other,slot));
     if(aliases.length===1&&containsImage(record,pages[swipe][aliases[0]].url)){
-        const alias=aliases[0];delete pages[swipe][alias];
-        for(const extra of [message.extra,message.swipe_info?.[swipe]?.extra])if(extra?.[ID])delete extra[ID][`${swipe}:${alias}`];
+        removeSlot(message,swipe,aliases[0]);
     }
     const legacyKey=`${swipe}:${slot}`;
     if((message.swipe_id??0)===swipe){message.extra??={};(message.extra[ID]??={})[legacyKey]=structuredClone(record);}
@@ -95,10 +106,7 @@ export function createImageFoldSaver({saveChat,isCurrent,onFailure}){
 }
 export function moveSwipeImage(message,swipe,from,to,record){
     migrateSwipeImages(message);
-    if(from!==to){
-        if(message[STORE]?.[swipe])delete message[STORE][swipe][from];
-        for(const extra of [message.extra,message.swipe_info?.[swipe]?.extra])if(extra?.[ID])delete extra[ID][`${swipe}:${from}`];
-    }
+    if(from!==to)removeSlot(message,swipe,from);
     if(record)writeSwipeImage(message,swipe,to,record);
 }
 export function swipeImageRecords(message){

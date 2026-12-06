@@ -2,6 +2,13 @@ export function assistantMessage(message) {
     return !!message && !message.is_user && !message.is_system && !['user','system','tool'].includes(message.role);
 }
 
+export function isPendingSwipe(message) {
+    const {mes, swipe_id, swipes}=message;
+    // SillyTavern selects the next slot before replacing the old raw reply.
+    return Array.isArray(swipes) && Number(swipe_id)===swipes.length &&
+        (typeof mes!=='string' || !mes.trim() || mes.trim()==='...' || swipes.includes(mes));
+}
+
 export function visibleAssistantMessage(chat, chatElement, viewportTop, viewportHeight) {
     if (!chatElement) return null;
     const chatRect=chatElement.getBoundingClientRect();
