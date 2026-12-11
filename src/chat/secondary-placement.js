@@ -3,6 +3,7 @@ import {frameHeader, frameId, wrappedDrawing} from '../core/drawing-size.js';
 import {cleanDrawingTitle} from '../core/core.js';
 
 const captureMacros = /\{\{miao_image_(start|end)\}\}/g;
+export const secondaryTailEggMarker = '<!-- miao-secondary-egg -->';
 
 export function captureMacroValues(capture) {
   return {miao_image_start: () => capture.start, miao_image_end: () => capture.end};
@@ -186,11 +187,12 @@ export function insertDrawingTags(body, paragraphs, drawings, egg, maxOrdinary =
   const eggStarts = new Set();
   for (const [offset, tags] of [...byOffset].sort(([a], [b]) => a - b)) {
     text += body.slice(cursor, offset);
-    for (const {tag, title, egg, eggDescription} of tags) {
+    for (const {tag, title, egg:isEgg, eggDescription} of tags) {
       text += gap;
+      if (isEgg && egg?.atTail) text += secondaryTailEggMarker + newline;
       if (title) text += `┈┈${escapeDecoration(title)}┈┈${newline}`;
       starts.add(text.length);
-      if (egg) eggStarts.add(text.length);
+      if (isEgg) eggStarts.add(text.length);
       text += tag;
       if (eggDescription) {
         text += gap + '<easter_egg>' + newline + eggDescription.replace(/\r?\n/g,'<br>') + newline + '</easter_egg>';
@@ -236,5 +238,6 @@ export function numberedReply(prose, rawVisible, marker) {
   return {
     text: [numbered, eggText].filter(Boolean).join('\n\n'),
     anchors: {paragraphs, egg},
+    eggVisible: !!filteredEgg,
   };
 }

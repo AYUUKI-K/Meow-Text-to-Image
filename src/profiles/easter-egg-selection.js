@@ -1,8 +1,9 @@
 import {maskReasoning,parseBodyBlocks} from '../core/core.js';
-import {eggBoundary} from '../chat/secondary-placement.js';
+import {eggBoundary,secondaryTailEggMarker} from '../chat/secondary-placement.js';
 
 // A custom separator must occupy a visible line unless it is MeowFM XML.
 export function parseGenerationBody(text,pattern,format={},marker=''){
+    text=String(text??'');
     const visible=maskReasoning(text,format),blocks=parseBodyBlocks(text,pattern,format),positions=[];
     marker=String(marker||'').trim();
     if(marker&&!/[\r\n]/.test(marker)){
@@ -20,12 +21,15 @@ export function parseGenerationBody(text,pattern,format={},marker=''){
         if(raw.includes('<'))xmlSource=xmlSource.slice(0,start)+raw.replace(/[^\r\n]/g,' ')+xmlSource.slice(start+raw.length);
     }
     const xml=eggBoundary(xmlSource);
-    const adjacent=end=>{
+    const adjacent=(end,source=visible)=>{
         if(end===undefined)return null;
         const next=blocks.find(block=>block.start>=end);
-        return next&&!visible.slice(end,next.start).replace(/^\s*┈┈[^\r\n]+┈┈\s*$/,'').trim()?next:null;
+        return next&&!source.slice(end,next.start).replace(/^\s*┈┈[^\r\n]+┈┈\s*$/,'').trim()?next:null;
     };
-    const marked=adjacent(positions.length===1?positions[0]+marker.length:undefined)??adjacent(xml?.end);
+    // The plugin adds this comment only when the ordinary reply has no MeowFM.
+    const tailMarker=text.lastIndexOf(secondaryTailEggMarker);
+    const tail=tailMarker<0?null:adjacent(tailMarker+secondaryTailEggMarker.length,text);
+    const marked=adjacent(positions.length===1?positions[0]+marker.length:undefined)??adjacent(xml?.end)??tail;
     return {blocks,marked,hasMarker:!!xml||positions.length>0};
 }
 export function generationCandidates(parsed,{streaming=false,eggEnabled=false,implicitEgg=true}={}){

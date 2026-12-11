@@ -218,7 +218,11 @@ function secondaryOutputRule(options, inline, capture, {specializationInPreset =
         } else rule.push('本轮没有可新增的正文图，省略正文图条目。');
         if (options.title) rule.push(`每个 <draw>（包括彩蛋）都必须有且仅有一个 <title>，放在 <tags> 前，不可留空。只填一行标题正文，两侧不要加任何分隔符。由你根据这张图创作标题、装饰符号和颜文字。标题风格：${options.titleStyle}。例如 ✦·窗边晨光·(｡•ᴗ•｡)·✦。`);
         else rule.push('省略 <title> 字段。');
-        if (options.egg) rule.push('最后用独立的 <draw egg="true"> 返回一张彩蛋图，省略 after 和 quote。插件会将它放到原有彩蛋标记之后。');
+        if (options.egg) {
+            const location=options.eggAtTail?'本楼末尾':'原有彩蛋标记之后';
+            rule.push(`最后用独立的 <draw egg="true"> 返回一张彩蛋图，省略 after 和 quote。插件会将它放到${location}。`);
+            if(options.eggFromBody)rule.push('发送的内容里没有单独的彩蛋情节，请根据本楼正文构思一个简短彩蛋。');
+        }
         else rule.push('本楼不输出彩蛋条目。');
         if (options.egg && options.eggDescription) rule.push('彩蛋的 <draw> 用 <egg_description> 返回解析，其他插图不加。');
         rule.push('XML 文本中的 & 和尖括号按 XML 规则转义。');

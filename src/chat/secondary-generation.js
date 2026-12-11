@@ -232,13 +232,17 @@ export function createSecondaryGeneration({
                         if(preset.entries&&['角色启用列表','通用角色启用列表','通用服装启用列表'].includes(name))return '';
                     },
                 };
-                const prepared=inline?numberedReply(body,secondaryRawBody(text,settings.pattern,reasoningFormat()),marker):{text:body};
+                const rawVisible=inline?secondaryRawBody(text,settings.pattern,reasoningFormat()):'';
+                const prepared=inline?numberedReply(body,rawVisible,marker):{text:body};
                 const anchors=prepared.anchors;
+                if(anchors&&output.egg&&!anchors.egg)anchors.egg={end:rawVisible.trimEnd().length,atTail:true};
                 if(inline&&!prepared.text)throw Error('没有可定位的正文段落');
                 const available=inline?anchors.paragraphs.length:output.count.max;
                 const count=limitDrawingCount(output.count,available);
                 const requestOutput={...output,count,
-                    egg:inline&&output.egg&&!!anchors.egg,
+                    egg:inline&&output.egg,
+                    eggAtTail:anchors?.egg?.atTail===true,
+                    eggFromBody:!prepared.eggVisible,
                     eggDialogue:eggDialogueLanguage(settings),
                     specialization:drawingSpecialization(promptConfig,output),nsfwRules:drawingNsfwRules(promptConfig,output)};
                 if(!current()||controller.signal.aborted)return;

@@ -27,6 +27,14 @@ test('an adjacent XML bonus remains the bonus when another body tag follows',()=
     assert.equal(parse('<meowfm>彩蛋正文</meowfm>\n/content\nimage###bonus###\nimage###tail###').marked.prompt,'bonus');
     assert.equal(parse('image###quoted <meowfm> sample </meowfm>###\nimage###tail###').marked,null);
 });
+test('an inline secondary tail bonus retains its identity with no MeowFM or title enabled',()=>{
+    const comment='<!-- miao-secondary-egg -->';
+    const text=`image###ordinary###\n${comment}\nimage###bonus###`;
+    assert.equal(parse(text).marked?.prompt,'bonus');
+    assert.equal(parse(text.replace(comment,comment+'\n┈┈标题┈┈')).marked?.prompt,'bonus');
+    assert.equal(parse(`image###ordinary###\n${comment}\nunrelated prose\nimage###not the bonus###`).marked,null);
+    assert.equal(parse(`image###literal ${comment}###\nimage###not the bonus###`).marked,null);
+});
 test('all reasoning types, comments and custom formats share body filtering and offsets',()=>{
     for(const [prefix,suffix] of [['<think>','</think>'],['<analysis>','</analysis>'],['<imgthink>','</imgthink>'],['<imagethink>','</imagethink>'],['<!--','-->'],['<star_cot>','</star_cot>']]){
         const format={prefix:'<star_cot>',suffix:'</star_cot>'},text=`${prefix}\n/content\nimage###fake###${suffix}\nimage###real###\n/content\nimage###tail###`;

@@ -832,6 +832,31 @@ test('manual secondary gestures extract the visible floor and only the image but
             await imageCards(beforeAuto.id).locator(':scope>img').dblclick();
             await page.waitForFunction(n=>window.preview.calls.length===n+2,beforeAuto.calls);
             assert.equal(requests.length,tagRequests,'redrawing an image must reuse its tag');
+
+            const noMarker=await page.evaluate(async()=>{
+                const p=window.preview,id=p.chat.length;
+                p.settings.mode='manual';
+                const mes='她收起雨伞。\n他拉开房门。\n两人一起喝茶。';
+                p.chat.push({name:'Reply',mes,swipes:[mes],swipe_id:0});
+                document.getElementById('chat').insertAdjacentHTML('beforeend',`<div class="mes" mesid="${id}" style="min-height: 400px"><div class="mes_text"></div></div>`);
+                p.context.updateMessageBlock(id,p.chat[id]);
+                await p.emit('MESSAGE_RECEIVED',id,'normal');
+                return {id,calls:p.calls.length,eggWidth:p.settings.profiles.find(profile=>profile.id===p.settings.eggProfileId).width};
+            });
+            await showFloor(noMarker.id);await tripleTap();
+            await page.waitForFunction(id=>window.preview.chat[id].mes.includes('miao-secondary-egg'),noMarker.id);
+            const sentWithoutMarker=requests.at(-1).messages.map(message=>message.content).join('\n');
+            assert.match(sentWithoutMarker,/额外生成 1 张彩蛋图/);
+            assert.match(sentWithoutMarker,/插件会将它放到本楼末尾/);
+            assert.match(sentWithoutMarker,/返回前检查位置编号、张数/);
+            assert.doesNotMatch(sentWithoutMarker,/本楼不输出彩蛋|本轮不生成彩蛋/);
+            const savedWithoutMarker=await page.evaluate(id=>window.preview.chat[id].mes,noMarker.id);
+            assert.match(savedWithoutMarker,/两人一起喝茶。\s+<!-- miao-secondary-egg -->\s+┈┈简单彩蛋┈┈[\s\S]*<easter_egg>/);
+            assert.doesNotMatch(savedWithoutMarker,/<\/?meow_?fm>|\/meow_FM/i);
+            assert.equal(await page.evaluate(()=>window.preview.calls.length),noMarker.calls);
+            await imageCards(noMarker.id).last().getByRole('button',{name:'生成插图',exact:true}).click();
+            await page.waitForFunction(n=>window.preview.calls.length===n+1,noMarker.calls);
+            assert.equal(await page.evaluate(()=>{const last=window.preview.calls.at(-1);return last.width??last.parameters.width;}),noMarker.eggWidth);
             await page.locator('#miao-nai-menu').click();
             await nav.getByRole('button',{name:'资源',exact:true}).click();
             await page.getByRole('combobox',{name:'来源',exact:true}).selectOption('builtin');
