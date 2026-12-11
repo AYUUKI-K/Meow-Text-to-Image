@@ -1,6 +1,7 @@
 import {createWorldOptionsView} from './world-options-view.js';
 import {createResourceMacrosView} from './resource-macros-view.js';
 import {bindButtonPress} from './button-press.js';
+import {disclosure} from './dom.js';
 import {showPagePopup} from './page-popup.js';
 import {buildSecondaryMessages,secondaryEnabled} from '../prompts/secondary-tags.js';
 import {drawingOptions,drawingOrientations} from '../prompts/drawing-options.js';
@@ -131,7 +132,10 @@ export function createResourcesView({
         const macros=node('p',undefined,'miao-notice');macros.hidden=true;
         const sent=node('details'),sentLabel=node('summary','最近发送 · 宏展开后'),sentContent=node('pre',undefined,'miao-capture-sample');
         sent.hidden=true;sent.append(sentLabel,sentContent);
-        presets.append(actions,file,ready,messages,macros);
+        presets.append(actions,file,ready);
+        disclosure(presets,'查看预设条目').append(messages,macros);
+        sent.className='miao-disclosure';
+        presets.append(sent);
         action(actions,'导入副API 预设',()=>file.click());
         action(actions,'导出当前预设',async()=>showPreparedFile(ready,await exportSecondaryPreset(activeSecondaryPreset(readSecondaryLibrary(settings)))));
         file.onchange=safe(async()=>{
@@ -161,7 +165,7 @@ export function createResourcesView({
                 const label=`${entry.name} · ${entry.role??'占位'}${entry.enabled?'':' · 未启用'}${isBody?' · 正文槽位':''}`;
                 details.append(node('summary',label),node('pre',entry.content,'miao-capture-sample'));
                 return details;
-            }),sent);
+            }));
             const other=listedSecondaryMacros(preset);macros.hidden=!other.length;
             macros.textContent=other.length?'发送前展开：'+other.join('、'):'';
             const expanded=lastSecondaryRequest(preset);

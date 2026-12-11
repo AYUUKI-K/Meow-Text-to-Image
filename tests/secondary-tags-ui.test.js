@@ -146,6 +146,8 @@ test('the secondary tag API sees only completed reply text and saves tags to the
             const exportButton=page.getByRole('button',{name:'导出当前预设',exact:true});
             assert.equal(await exportButton.isEnabled(),true);
             const messages=page.locator('.miao-secondary-preset-messages');
+            assert.equal(await messages.isVisible(),false);
+            await page.getByText('查看预设条目',{exact:true}).click();
             assert.ok(await messages.locator('details:visible').count()>3);
             assert.match(await messages.locator('details[open] pre').textContent(),/\{\{正文\}\}/);
             assert.equal(await page.getByRole('button',{name:'更新资源',exact:true}).count(),1);
@@ -315,8 +317,9 @@ test('the secondary tag API sees only completed reply text and saves tags to the
                 assert.equal(await page.evaluate(()=>window.preview.calls.length),1);
                 await page.locator('#miao-nai-menu').tap();
                 await nav.getByRole('button',{name:'资源',exact:true}).tap();
-                await messages.getByText('最近发送 · 宏展开后',{exact:true}).tap();
-                const expanded=messages.locator('details').nth(3).locator('pre');
+                const lastSent=page.getByText('最近发送 · 宏展开后',{exact:true});
+                await lastSent.tap();
+                const expanded=lastSent.locator('..').locator('pre');
                 assert.equal(await expanded.textContent(),requests[0].body.messages.map(({role,content})=>role+'\n'+content).join('\n\n'));
                 assert.equal(requests.length,1,'the last-request preview must not send a request');
                 await page.getByRole('button',{name:'关闭设置',exact:true}).tap();
@@ -525,6 +528,7 @@ test('manual secondary gestures extract the visible floor and only the image but
                 {name:'正文槽位',role:'system',enabled:true,content:'可用角色：\n{{角色启用列表}}\n<persona>{{用户人设}}</persona>\n<character>{{角色设定}}</character>\n\n{{正文}}'},
             ]};
             await page.locator('[data-miao-secondary-preset-import]').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(fixture))});
+            await page.getByText('查看预设条目',{exact:true}).click();
             await page.getByText('格式 · system',{exact:true}).waitFor();
             await page.getByRole('textbox',{name:'副API 地址',exact:true}).fill('https://draw-fixture.invalid/v1');
             await page.getByRole('textbox',{name:'副API 模型',exact:true}).fill('fixture');

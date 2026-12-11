@@ -5,6 +5,7 @@ import {reconcileProfileSelection} from '../profiles/profile-selection.js';
 import {readPromptFiles} from '../prompts/prompt-files.js';
 import {vibeModelKeys} from '../vibe/vibe.js';
 import {bindButtonPress} from './button-press.js';
+import {disclosure} from './dom.js';
 
 export function mountConfigView({
     root,body,settings,p,models,memory,helpers,state,save,persistSettings,
@@ -252,10 +253,17 @@ export function mountConfigView({
         b.dataset.selected=String(p.width===preset.width&&p.height===preset.height);b.setAttribute('aria-pressed',b.dataset.selected);
     }
     const grid=node('div',undefined,'miao-grid');params.append(grid);
-    for(const [key,label,type] of [['width','宽度','number'],['height','高度','number'],['steps','步数','number'],['scale','Guidance','number'],['seed','种子','number'],['sampler','采样器','text'],['scheduler','噪声表','text']]){
-        const choices=key==='sampler'?[['k_euler_ancestral','Euler Ancestral'],['k_euler','Euler'],['k_dpmpp_2m','DPM++ 2M'],['k_dpmpp_2s_ancestral','DPM++ 2S Ancestral'],['k_dpmpp_sde','DPM++ SDE']]:key==='scheduler'?[['karras','Karras'],['native','Native'],['exponential','Exponential'],['polyexponential','Polyexponential']]:null;
-        const options=choices&&!choices.some(([id])=>id===p[key])?[[p[key],p[key]],...choices]:choices;
-        field(grid,label,p[key],v=>{p[key]=v;save();},{type,options,wide:key==='seed'});
+    for(const [key,label] of [['width','宽度'],['height','高度'],['steps','步数'],['scale','Guidance']]){
+        field(grid,label,p[key],v=>{p[key]=v;save();},{type:'number'});
+    }
+    const sampling=node('div',undefined,'miao-grid');disclosure(params,'种子与采样').append(sampling);
+    field(sampling,'种子',p.seed,v=>{p.seed=v;save();},{type:'number',wide:true});
+    for(const [key,label,choices] of [
+        ['sampler','采样器',[['k_euler_ancestral','Euler Ancestral'],['k_euler','Euler'],['k_dpmpp_2m','DPM++ 2M'],['k_dpmpp_2s_ancestral','DPM++ 2S Ancestral'],['k_dpmpp_sde','DPM++ SDE']]],
+        ['scheduler','噪声表',[['karras','Karras'],['native','Native'],['exponential','Exponential'],['polyexponential','Polyexponential']]],
+    ]){
+        const options=choices.some(([id])=>id===p[key])?choices:[[p[key],p[key]],...choices];
+        field(sampling,label,p[key],v=>{p[key]=v;save();},{options});
     }
     const vibeDisabled=!vibeModelKeys[p.model];
     switchRow(body,'启用 Vibe',!vibeDisabled&&p.vibeEnabled!==false,checked=>{p.vibeEnabled=checked;save();render();},{disabled:vibeDisabled});

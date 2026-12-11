@@ -7,6 +7,14 @@ export function el(tag, text, cls) {
     return n;
 }
 
+export function disclosure(parent, title) {
+    const details = el('details', undefined, 'miao-disclosure');
+    const content = el('div', undefined, 'miao-disclosure-body');
+    details.append(el('summary', title), content);
+    parent.append(details);
+    return content;
+}
+
 export function createGripSVG(doc = document) {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = doc.createElementNS(ns, 'svg');

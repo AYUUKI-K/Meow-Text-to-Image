@@ -33,7 +33,13 @@ test('settings home and dragging preserve drafts and leave the chat interactive 
    await handle.focus();await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowDown');assert.equal(await key.inputValue(),'fixture-unsaved-key');
    assert.equal(await page.locator('.miao-settings').getAttribute('data-section'),'generation');
    assert.equal(await page.evaluate(()=>window.preview.secretWrites||0),0,'moving the window must not submit an unsaved key');
-   await key.fill('');
+   assert.deepEqual(await page.locator('.miao-generation-layout > section > h3').allTextContents(),['生成方式','NovelAI 生图','操作','共享 Key 排队']);
+   await page.getByRole('button',{name:'清除 Key',exact:true}).click();
+   await page.waitForFunction(()=>document.querySelector('.miao-settings input[type=password]').value==='');
+   await page.getByRole('button',{name:'保存',exact:true}).click();
+   await page.getByRole('button',{name:'已保存',exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>window.preview.secretWrites||0),0,'saving settings after clearing never submits the discarded draft');
+
    for(const section of ['配置','Vibe','资源','图库','收藏','生成']){
     await page.locator('.miao-tabs').getByRole('button',{name:section,exact:true}).click();
     const metrics=await page.locator('.miao-panel-body').evaluate(element=>({height:element.clientHeight,overflow:element.scrollWidth-element.clientWidth}));assert.ok(metrics.height>100);assert.ok(metrics.overflow<=1);
@@ -47,6 +53,25 @@ test('settings home and dragging preserve drafts and leave the chat interactive 
     assert.ok(await page.locator('.miao-overview-copy strong').evaluateAll(elements=>elements.every(element=>element.getBoundingClientRect().height<28&&element.scrollWidth<=element.clientWidth+1)),'home entry labels must not become vertical');
     const viewport=await shell.boundingBox();assert.ok(viewport.y>=0&&viewport.y+viewport.height<=781);
     if(tt&&width===375){await mkdir('docs/local',{recursive:true});await page.screenshot({path:'docs/local/settings-home-mobile.png'});}
+   }
+   for (const enabled of [false,true]) {
+    await page.locator('.miao-overview').getByRole('button',{name:'生成',exact:true}).click();
+    await page.getByRole('checkbox',{name:'启用收藏提示词',exact:true}).setChecked(enabled);
+    await page.getByRole('button',{name:'返回主页',exact:true}).click();
+    for (const width of [320,390,1280]) {
+     await page.setViewportSize({width,height:800});
+     await page.waitForFunction(width=>parseFloat(document.querySelector('.miao-settings-window').style.getPropertyValue('--miao-panel-width'))===width,width);
+     const home=page.locator('.miao-overview');
+     assert.equal(await home.getByRole('button',{name:'收藏',exact:true}).count(),Number(enabled));
+     const bounds=await home.boundingBox();
+     const tiles=await home.locator('button').evaluateAll(buttons=>buttons.slice(2).map(button=>button.getBoundingClientRect().toJSON()));
+     const perRow=enabled&&width<620?2:tiles.length;
+     for(let i=0;i<tiles.length;i+=perRow){
+      const row=tiles.slice(i,i+perRow);
+      assert.ok(row.every(tile=>Math.abs(tile.top-row[0].top)<1 && Math.abs(tile.width-row[0].width)<1));
+      assert.ok(Math.abs(row[0].left-bounds.x)<1 && Math.abs(row.at(-1).right-bounds.x-bounds.width)<1);
+     }
+    }
    }
    await page.locator('.miao-overview').getByRole('button',{name:'图库',exact:true}).click();await page.locator('.miao-history-tile a').first().click();
    await page.locator('.miao-image-viewer').waitFor();assert.equal(await page.locator('.miao-settings-window').count(),1);

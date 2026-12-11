@@ -117,6 +117,13 @@ test('resource upgrade preserves persona/options; TT retention protects examples
   await refresh.click();
   await mobile.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='刷新列表'&&!b.disabled));
   assert.equal(await mobile.evaluate(()=>window.preview.imageWrites?.length??0),0,'refreshing must not write preview files');
+  const manage=mobile.getByText('存储与清理',{exact:true});
+  assert.equal(await mobile.getByRole('button',{name:'清理 3 天外',exact:true}).count(),0);
+  await manage.click();
+  const folderDraft=mobile.getByRole('textbox',{name:'存储目录',exact:true});
+  const originalFolder=await folderDraft.inputValue();
+  await folderDraft.fill('gallery-draft');await manage.click();await manage.click();
+  assert.equal(await folderDraft.inputValue(),'gallery-draft');await folderDraft.fill(originalFolder);
   const clean=mobile.getByRole('button',{name:'清理 3 天外',exact:true});await clean.click();await mobile.locator('.miao-confirmation-layer').waitFor();assert.ok((await mobile.locator('.miao-confirmation-message').textContent()).includes('删除 2 张图片'));
   await mobile.locator('[data-action=cancel]').click();await mobile.locator('.miao-confirmation-layer').waitFor({state:'detached'});assert.equal(await mobile.evaluate(()=>window.preview.files.length),8);
   await clean.click();await mobile.locator('.miao-confirmation-layer').waitFor();
