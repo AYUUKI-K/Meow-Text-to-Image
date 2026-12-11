@@ -31,7 +31,15 @@ test('manual, after-reply and stream generation avoid duplicate, historical and 
    await page.evaluate(async()=>{const p=window.preview;await p.emit('GENERATION_STARTED','normal',{});p.chat.push({name:'Reply fixture',mes:'...'});window.drawGenerationFixture();await p.emit('CHARACTER_MESSAGE_RENDERED',2);p.chat.at(-1).mes='<think>image###ignore reasoning###';window.drawGenerationFixture();await p.emit('STREAM_TOKEN_RECEIVED');});
    await page.waitForTimeout(60);assert.equal(await page.evaluate(()=>window.preview.calls.length),0);
    await page.evaluate(async()=>{const p=window.preview;p.chat.at(-1).mes+='</think>image###one###image###partial';window.drawGenerationFixture();await p.emit('STREAM_TOKEN_RECEIVED');await p.emit('STREAM_TOKEN_RECEIVED');});
-   if(mode==='stream')await page.waitForFunction(()=>window.preview.calls.length===1);
+   if(mode==='stream'){
+    await page.waitForFunction(()=>window.preview.calls.length===1);
+    await page.evaluate(async()=>{
+     const p=window.preview,earlier=p.chat[1];
+     earlier.swipes=[earlier.mes,'An earlier candidate'];
+     earlier.swipe_id=1;earlier.mes=earlier.swipes[1];
+     window.drawGenerationFixture();await p.emit('MESSAGE_SWIPED',1);
+    });
+   }
    else{await page.waitForTimeout(60);assert.equal(await page.evaluate(()=>window.preview.calls.length),0);}
    await page.evaluate(()=>window.preview.emit('CHARACTER_MESSAGE_RENDERED',2));
    await page.evaluate(async()=>{const p=window.preview;p.chat.at(-1).mes='image###one###image###two###';window.drawGenerationFixture();await p.emit('STREAM_TOKEN_RECEIVED');await p.emit('STREAM_TOKEN_RECEIVED');});

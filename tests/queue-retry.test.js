@@ -85,11 +85,14 @@ test('R15: old cooldown persists across new join, new refusal does not extend it
  let posts=0;await assert.rejects(runWithQueue({url:'https://queue.test',keyHash:hash,autoRetry:true,requestJSON:async()=>({ready:true,capabilities:queueCapabilities.filter(x=>x!=='in-place-retry-v1')}),generate:async()=>{posts++;}}),/更新 Worker/);assert.equal(posts,0);
 });
 
-test('R16: Node HTTP supports four attempts on the original holder without shared cooldown',async()=>{
+test('R16: Node HTTP supports four attempts on the original holder without shared cooldown',{timeout:3000},async()=>{
  const {createQueueServer}=await import('../queue-service/service.mjs');let now=0,posts=0;
- const q=new LeaseQueue({now:()=>now}),server=createQueueServer({queue:q});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const q=new LeaseQueue({now:()=>now}),finish=q.finish.bind(q);
+ const released=new Promise(resolve=>{q.finish=body=>{const result=finish(body);resolve(result);return result;};});
+ const server=createQueueServer({queue:q});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  try{
   const result=await runWithQueue({url:'http://127.0.0.1:'+server.address().port,keyHash:hash,autoRetry:true,now:()=>now,sleep:async ms=>{now+=ms;},generate:controls=>sendPrepared({source:'nai-generation',send:async()=>{if(++posts<4)throw refusal();return 'image';}},controls)});
+  assert.equal((await released).finished,true);
   assert.equal(result,'image');assert.equal(posts,4);assert.equal(now,30000);assert.equal(q.stats().active,0);assert.equal(q.lanes.get(hash)?.cooldownUntil,undefined);
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });

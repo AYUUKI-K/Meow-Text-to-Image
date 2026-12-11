@@ -1,4 +1,4 @@
-import {imageArchiveLocation} from '../images/image-archives.js';
+import {archiveImageURL,imageArchiveLocation} from '../images/image-archives.js';
 import {imageVersions,selectImageVersion} from '../images/image-history.js';
 import {favoritesEnabled} from '../prompts/prompt-favorites.js';
 import {profileVibeEnabled} from '../vibe/vibe.js';
@@ -45,13 +45,13 @@ export function createChatImageCards({
             try{const latest=resolve(item),image=selectedChatImage(latest.message,latest.block);if(image?.url&&!image.deleted)item.url=image.url;}catch{}
         }});
     }
-    function describeCard(message,block,availableBlocks=blocks(message)){
+    function describeCard(message,block,availableBlocks=blocks(message),lookupTask=taskFor){
         const key=identity(message,block);
         const prompt=promptIdentity(block.prompt);
         const source=block.secondary?'secondary':'main';
         const occurrence=String(matchingBlocks(availableBlocks,block).findIndex(other=>other.start===block.start));
         const record=state(message,key,availableBlocks);
-        const task=taskFor(message,block);
+        const task=lookupTask(message,block);
         const versions=imageVersions(record);
         const selected=selectedVersionIndex(record,versions),current=versions[selected];
         const collapsed=Boolean(current?.url&&!current.deleted&&record?.collapsed===true);
@@ -162,7 +162,7 @@ export function createChatImageCards({
             const remove=button('删除',async()=>{
                 if(remove.disabled)return;remove.disabled=true;
                 try{
-                    const {folder,name}=imageArchiveLocation(current.url,location.href);await deleteImages(folder,[name]);
+                    const {folder,name}=imageArchiveLocation(current.url,location.href);await deleteImages(folder,[archiveImageURL(folder,name)]);
                 }catch(error){notices.error(String(error.message||error),'删除失败',{escapeHtml:true});}
                 finally{remove.disabled=false;}
             },operations);icon(remove,'trash-can');remove.classList.add('miao-image-secondary-action','miao-image-delete');remove.setAttribute('aria-label','删除当前图');remove.title='删除当前图';

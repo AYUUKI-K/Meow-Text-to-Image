@@ -22,6 +22,22 @@ test('actual extension startup, navigation, resource updates, source rollback an
  await page.goto(url+'/?settings-smoke');await page.locator('#miao-nai-menu').waitFor();await page.locator('#miao-nai-menu').click();await page.locator('.miao-settings').waitFor();
  const nav=page.locator('.miao-overview:visible, .miao-tabs:visible');
  for(const label of ['生成','配置','Vibe','资源','图库']){await nav.getByRole('button',{name:label,exact:true}).click();assert.ok(await page.locator('.miao-panel-body').isVisible());}
+ await page.evaluate(()=>{
+  const p=window.preview,profile=p.settings.profiles[p.settings.active];
+  profile.preview={url:'/user/images/miao-nai/sample-1792737847709.png',request:{model:'nai-diffusion-5-curated',width:512,height:512,seed:246813579,variety_boost:false,prompt:'saved sample prompt',negative_prompt:'saved negative'}};
+ });
+ await page.route('**/sample-1792737847709.png',route=>route.fulfill({status:404}));
+ await nav.getByRole('button',{name:'配置',exact:true}).click();
+ await page.getByRole('button',{name:'例图参数',exact:true}).click();
+ const sample=page.locator('.miao-image-parameters');
+ await sample.getByRole('button',{name:'复制参数',exact:true}).waitFor();
+ await sample.getByText('saved sample prompt',{exact:true}).waitFor();
+ assert.equal(await sample.locator('[data-field=seed]').textContent(),'246813579');
+ assert.equal(await sample.locator('[data-field=size]').textContent(),'512 × 512');
+ assert.equal(await sample.getByRole('button',{name:'复制参数',exact:true}).isEnabled(),true);
+ await page.getByRole('button',{name:'返回配置',exact:true}).click();
+ await page.getByRole('button',{name:'例图参数',exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>window.preview.calls.length),0);
  await nav.getByRole('button',{name:'生成',exact:true}).click();
  assert.equal(await page.getByRole('button',{name:'测试生图',exact:true}).count(),1);
  assert.deepEqual(await page.getByRole('combobox',{name:'生成模式',exact:true}).locator('option').allTextContents(),

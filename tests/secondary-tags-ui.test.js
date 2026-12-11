@@ -425,6 +425,22 @@ test('the secondary tag API sees only completed reply text and saves tags to the
                 await page.locator('#chat .miao-secondary-feedback').filter({hasText:'没写好'}).waitFor();
                 assert.equal(requests.length,5);
                 assert.deepEqual(await page.evaluate(()=>[Object.keys(window.preview.chat.at(-1).miao_nai_image_secondary_tags??{}),window.preview.calls.length]),[[],2]);
+                await page.evaluate(async()=>{
+                    const p=window.preview,message=p.chat.at(-1),id=p.chat.length-1;
+                    p.context.saveChat=async()=>true;
+                    message.swipes=[message.mes];message.swipe_id=1;
+                    document.querySelector('#chat .mes:last-child .mes_text').textContent='...';
+                    await p.emit('MESSAGE_SWIPED',id);
+                    await p.emit('GENERATION_STARTED','swipe',{},false);
+                    await p.emit('MESSAGE_RECEIVED',id,'swipe');
+                    message.swipes[1]=message.mes;
+                    window.drawSecondaryFixture();
+                    await p.emit('CHARACTER_MESSAGE_RENDERED',id,'swipe');
+                    await p.emit('GENERATION_ENDED',id);
+                });
+                await page.waitForFunction(()=>!!window.preview.chat.at(-1).miao_nai_image_secondary_tags?.[1]?.length);
+                assert.equal(requests.length,6,'committing identical text in a fresh swipe still triggers one request');
+                assert.equal(await page.evaluate(()=>window.preview.chat.at(-1).miao_nai_image_secondary_tags?.[0]),undefined);
                 await page.clock.install();
                 hold=true;release=null;
                 const posted=page.waitForRequest(req=>req.url()===endpoint&&req.method()==='POST');

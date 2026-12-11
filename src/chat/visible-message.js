@@ -2,6 +2,11 @@ export function assistantMessage(message) {
     return !!message && !message.is_user && !message.is_system && !['user','system','tool'].includes(message.role);
 }
 
+export function replyProcessor(host, messageId) {
+    const processor=host.streamingProcessor;
+    return Number(processor?.messageId)===messageId?processor:undefined;
+}
+
 export function isPendingSwipe(message) {
     if (!message) return false;
     const {mes, swipe_id, swipes}=message;

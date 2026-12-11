@@ -103,18 +103,19 @@ export async function runWithQueue({
     let sendBudget = 15000;
     let beginConfirmed = false;
     let enteredTwoPhase = false;
-    let joined = false;
     let joinAttempted = false;
     let recoveries = 0;
     let stateCheckedAt = now();
     let verifiedAt = 0;
     const started = now();
     let attemptNo = 0;
-    let attemptId;
     let serverAttemptNo = 0;
     let serverAttemptId;
     let retryDeadline = Infinity;
     let explicitlyRejected = false;
+    const reportReleaseError = error => {
+        try { onReleaseError(error); } catch { /* Keep the generation result. */ }
+    };
 
     const serverAttemptFields = () => (
         twoPhase ? { attempt_no: serverAttemptNo, ...(serverAttemptId ? { attempt_id: serverAttemptId } : {}) } : {}
@@ -138,9 +139,7 @@ export async function runWithQueue({
         let state = await call('/join-queue', {
             greeting: greeting.slice(0, 15),
             cancel_hash: cancelHash,
-            ...(twoPhase ? { protocol: queueProtocol } : {}),
         });
-        joined = true;
         while (true) {
             const invalidTurn = typeof state.your_turn !== 'boolean' || (
                 state.your_turn
@@ -179,7 +178,6 @@ export async function runWithQueue({
                 stateCheckedAt = now();
                 state = await call('/join-queue', {
                     cancel_hash: cancelHash,
-                    ...(twoPhase ? { protocol: queueProtocol } : {}),
                 });
             }
         }
@@ -235,7 +233,6 @@ export async function runWithQueue({
                     }
                     throw stageError('queue', Error('发送许可无效，未发送新的生图请求'));
                 }
-                attemptId = current.attempt_id;
                 serverAttemptNo = attemptNo;
                 serverAttemptId = current.attempt_id;
                 sendBudget = Math.min(current.send_window_ms, current.generation_remaining_ms);
@@ -284,21 +281,19 @@ export async function runWithQueue({
             naiSendAttempted = true;
         };
 
-        const onResponse = async () => {
+        const onResponse = () => {
             responseReceived = true;
             clearInterval(heartbeat);
             finished = true;
             if (!released) {
                 released = true;
-                try {
-                    await call(twoPhase ? '/finish' : '/complete', {
-                        lock_token: lockToken,
-                        ...serverAttemptFields(),
-                        ...(twoPhase ? { outcome: 'success' } : {}),
-                    });
-                } catch (error) {
-                    onReleaseError(error);
-                }
+                // Start releasing before decoding. The server still owns the lease
+                // until release or expiry, while the received image can be saved.
+                void call(twoPhase ? '/finish' : '/complete', {
+                    lock_token: lockToken,
+                    ...serverAttemptFields(),
+                    ...(twoPhase ? { outcome: 'success' } : {}),
+                }).catch(reportReleaseError);
             }
         };
 
@@ -365,7 +360,6 @@ export async function runWithQueue({
                             throw stageError('queue', Error('重试许可已过期，未发送新的生图请求'));
                         }
                         attemptNo = attempt;
-                        attemptId = undefined;
                         beginConfirmed = false;
                         naiSendAttempted = false;
                         responseReceived = false;
@@ -398,7 +392,7 @@ export async function runWithQueue({
     } finally {
         clearInterval(heartbeat);
         finished = true;
-        if ((joined || joinAttempted) && !released) {
+        if (joinAttempted && !released) {
             try {
                 if (twoPhase && (beginConfirmed || enteredTwoPhase)) {
                     const outcome = responseReceived
@@ -416,9 +410,7 @@ export async function runWithQueue({
                     // acknowledgement is offline. Cleanup still uses bounded
                     // RPC retries; the durable deadline independently recovers.
                     if (explicitlyRejected || (!naiSendAttempted && retryDeadline < Infinity)) {
-                        void cleanup.catch(error => {
-                            try { onReleaseError(error); } catch {}
-                        });
+                        void cleanup.catch(reportReleaseError);
                     } else {
                         await cleanup;
                     }
@@ -429,7 +421,7 @@ export async function runWithQueue({
                     );
                 }
             } catch (error) {
-                onReleaseError(error);
+                reportReleaseError(error);
             }
         }
     }

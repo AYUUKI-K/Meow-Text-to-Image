@@ -1,7 +1,7 @@
 import {maskReasoning,renderedBlockRange,stripMarkdownText} from '../core/core.js';
 
 // Reconcile cards against the host-rendered text and observe replacements of the chat DOM.
-export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bindingFor,feedbackFor,isStreaming,captureSettings,reasoningFormat,onChatMutation}){
+export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bindingFor,renderTaskLookup,feedbackFor,isStreaming,captureSettings,reasoningFormat,onChatMutation}){
     let chatObserver,chatRootObserver,observedChat;
 
     function collectVisibleText(root) {
@@ -80,6 +80,7 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
     function renderAll() {
         chatObserver?.disconnect();
         try{
+        const lookupTask=renderTaskLookup();
         document.querySelectorAll('#chat .mes').forEach(mes=>{
             try{
                 const index=mes.getAttribute('mesid');if(index===null||!/^\d+$/.test(index))return;
@@ -100,7 +101,7 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
                 if(isStreaming(message))return;
                 const found=blocks(message),existing=[...root.querySelectorAll('.miao-image-card')],used=new Set();
                 for(const block of found) {
-                    const view=describeCard(message,block,found);
+                    const view=describeCard(message,block,found,lookupTask);
                     const candidates=existing.filter(n=>!used.has(n)&&(n.dataset.miaoSource||'main')===view.source&&
                         (n.dataset.miaoPrompt??n.dataset.miaoKey?.replace(/^\d+:(?:body:)?\d+:/,''))===view.prompt);
                     const old=candidates.find(n=>n.dataset.miaoOccurrence===view.occurrence)||

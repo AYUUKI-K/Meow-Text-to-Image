@@ -37,13 +37,13 @@ export function createTavernResources({settings,worlds,regex,context,updater,per
         assertUser();
         return checkedFetch(source,route,{method:'POST',headers:context().getRequestHeaders(),body:JSON.stringify(data)},{fetchImpl});
     }
-    async function savePatch(patch){
+    async function savePatch(patch,{notify=true}={}){
         assertUser();
         const previous=Object.fromEntries(Object.keys(patch).map(key=>[key,settings[key]]));
         Object.assign(settings,patch);
         try{await persist();}
         catch(error){Object.assign(settings,previous);throw error;}
-        onWorldChanged();
+        if(notify)onWorldChanged();
     }
     const currentBuiltin=book=>builtinBook(book,settings.builtinDrawing);
     const macroSnapshot=book=>({template,world:'内嵌提示词',macros:worldMacros(book)});
@@ -60,10 +60,10 @@ export function createTavernResources({settings,worlds,regex,context,updater,per
             return snapshotFor(book);
         });
     }
-    async function writeRegex(rules){
-        const {getScriptsByType,saveScriptsByType,SCRIPT_TYPES}=regex;
-        const existing=getScriptsByType(SCRIPT_TYPES.GLOBAL,{allowedOnly:false});
-        await saveScriptsByType(mergeRegexRules(existing,rules),SCRIPT_TYPES.GLOBAL);
+    const readRegex=()=>regex.getScriptsByType(regex.SCRIPT_TYPES.GLOBAL,{allowedOnly:false});
+    async function saveRegex(scripts){
+        assertUser();
+        if(await regex.saveScriptsByType(scripts,regex.SCRIPT_TYPES.GLOBAL)===false)throw Error('酒馆正则保存失败');
     }
     function cleanupError(action,error){
         return Error(action+(error.status?'（HTTP '+error.status+'）':'')+'。',{cause:error});
@@ -139,11 +139,27 @@ export function createTavernResources({settings,worlds,regex,context,updater,per
         assertUser();
         const {manifest,world,rules}=await updater.load(),book=JSON.parse(world);
         validateWorldBook(book);validateRegexRules(rules);
-        await writeRegex(rules);
-        await savePatch({
-            installed:true,resourceVersion:manifest.version,resourceRevision:manifest.revision,
-            cachedDrawingResource:manifest.revision>BUNDLED_RESOURCES.revision?{manifest,world}:undefined,
-        });
+        const previous=structuredClone(readRegex()),next=mergeRegexRules(previous,rules);
+        const oldState=JSON.stringify(previous),newState=JSON.stringify(next);
+        const changed=oldState!==newState;
+        try{
+            if(changed)await saveRegex(next);
+            await savePatch({
+                installed:true,resourceVersion:manifest.version,resourceRevision:manifest.revision,
+                cachedDrawingResource:manifest.revision>BUNDLED_RESOURCES.revision?{manifest,world}:undefined,
+            },{notify:false});
+        }catch(error){
+            if(changed&&isCurrentUser()){
+                try{
+                    const current=JSON.stringify(readRegex());
+                    if(current===newState)await saveRegex(previous);
+                    else if(current!==oldState)throw Error('正则列表已被其他操作修改');
+                }catch(rollback){
+                    throw Error('资源更新失败，无法恢复原有正则，请重新检查或更新资源',{cause:new AggregateError([error,rollback])});
+                }
+            }
+            throw error;
+        }
         template=book;
         onWorldChanged();
         onPackApplied();
@@ -202,7 +218,7 @@ export function createTavernResources({settings,worlds,regex,context,updater,per
             if(!worlds.world_names.includes(name))throw Error('世界书列表刷新失败');
             await savePatch({customDrawingWorld:name});
         }),
-        installRegex:rules=>inOrder(()=>writeRegex(rules)),
+        installRegex:rules=>inOrder(()=>saveRegex(mergeRegexRules(readRegex(),rules))),
         installDefaults(){
             installing??=inOrder(applyResources).finally(()=>{installing=null;updater.changed();});
             return installing;

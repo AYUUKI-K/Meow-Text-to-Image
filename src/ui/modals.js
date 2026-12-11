@@ -1,4 +1,4 @@
-import {imageArchiveLocation} from '../images/image-archives.js';
+import {archiveImageURL,imageArchiveLocation} from '../images/image-archives.js';
 import {readGenerationMetadata,generationInfo} from '../images/image-metadata.js';
 import {summarizeError} from '../platform/error-summary.js';
 import {checkedFetch,errorTitle} from '../platform/request-errors.js';
@@ -100,22 +100,30 @@ export function createModals({
         });
     }
 
-    async function showImageParameters(item,image,parent){
+    async function showImageParameters(item,{image,parent,closeLabel='返回图片'}){
         const box=el('section',undefined,'miao-image-parameters'),header=el('header',undefined,'miao-parameter-header'),copy=el('button','复制参数','miao-button');
         copy.type='button';copy.disabled=true;header.append(el('h3','图片参数'),copy);
         const status=el('p','正在读取原图…','miao-muted'),scroll=el('div',undefined,'miao-parameter-scroll');scroll.tabIndex=0;scroll.setAttribute('aria-label','图片参数内容');box.append(header,status,scroll);
-        const popup=showPanelPage(box,{parent,kind:'parameters',closeLabel:'返回图片'});
+        const popup=parent?showPanelPage(box,{parent,kind:'parameters',closeLabel}):showPopup(box,POPUP_TYPE.TEXT);
         let complete;
         bindButtonPress(copy,async()=>{try{await copyText(complete);status.textContent='已复制';}catch{status.textContent='复制失败，可长按或选中提示词复制';}});
         try{
-            const response=await checkedFetch('image-download',item.url),blob=await response.blob();
-            let metadata;try{metadata=await readGenerationMetadata(blob);}catch(error){metadata={error:error.message};}
+            const record=imageRecord(item.url);
+            let metadata;
+            try{
+                const response=await checkedFetch('image-download',item.url);
+                metadata=await readGenerationMetadata(await response.blob());
+            }catch(error){
+                if(!record?.request)throw error;
+                metadata={error:error.message};
+            }
             if(!box.isConnected)return;
-            metadata.width??=image.naturalWidth;metadata.height??=image.naturalHeight;
-            const info=generationInfo(metadata,imageRecord(item.url)),p=info.parameters,grid=el('dl',undefined,'miao-parameter-grid');scroll.append(grid);
+            metadata.width??=image?.naturalWidth||undefined;metadata.height??=image?.naturalHeight||undefined;
+            const info=generationInfo(metadata,record),p=info.parameters,grid=el('dl',undefined,'miao-parameter-grid');scroll.append(grid);
             const value=(key,label,data)=>{if(data===undefined||data===null)return;const row=el('div'),output=el('dd',typeof data==='boolean'?(data?'开启':'关闭'):String(data));output.dataset.field=key;row.append(el('dt',label),output);grid.append(row);};
             value('profile','配置',info.profileName);value('model','模型',info.model);if(info.width&&info.height)value('size','尺寸',`${info.width} × ${info.height}`);
-            for(const [key,label,data] of [['steps','步数',p.steps],['scale','Guidance',p.scale],['seed','种子',p.seed],['sampler','采样器',p.sampler],['schedule','噪声表',p.noise_schedule??p.scheduler],['cfg_rescale','CFG Rescale',p.cfg_rescale],['sm','SMEA',p.sm],['sm_dyn','SMEA Dyn',p.sm_dyn]])value(key,label,data);
+            const variety=Object.hasOwn(p,'skip_cfg_above_sigma')?p.skip_cfg_above_sigma>0:p.variety_boost;
+            for(const [key,label,data] of [['steps','步数',p.steps],['scale','Guidance',p.scale],['seed','种子',p.seed],['sampler','采样器',p.sampler],['schedule','噪声表',p.noise_schedule??p.scheduler],['variety','多样性',variety],['cfg_rescale','CFG Rescale',p.cfg_rescale],['sm','SMEA',p.sm],['sm_dyn','SMEA Dyn',p.sm_dyn]])value(key,label,data);
             const prompt=(label,text,key)=>{const section=el('section'),pre=el('pre',text??'未记录');pre.dataset.field=key;section.append(el('h4',label),pre);scroll.append(section);};
             prompt('正面提示词',info.prompt,'prompt');prompt('负面提示词',info.negative,'negative');
             info.characters.forEach((character,index)=>{prompt(`角色 ${index+1} · 正面`,character.positive,`character-${index}-positive`);if(character.negative)prompt(`角色 ${index+1} · 负面`,character.negative,`character-${index}-negative`);if(character.centers)prompt(`角色 ${index+1} · 位置`,JSON.stringify(character.centers),`character-${index}-centers`);});
@@ -155,7 +163,7 @@ export function createModals({
             dispose=bindImageZoom(view,image,{onTap:()=>setControls(!controlsVisible),onPrevious:()=>change(-1),onNext:()=>change(1)});
         };
         bindButtonPress(previous,()=>change(-1));bindButtonPress(next,()=>change(1));paint();
-        bindButtonPress(parameters,guard(()=>{if(!deleting&&!regenerating)return showImageParameters(items[index],image,dialog);}));
+        bindButtonPress(parameters,guard(()=>{if(!deleting&&!regenerating)return showImageParameters(items[index],{image,parent:dialog});}));
         bindButtonPress(regenerate,guard(async()=>{
             if(deleting||regenerating||!options.regenerate)return;
             regenerating=true;updateButtons();
@@ -166,7 +174,7 @@ export function createModals({
             if(deleting||regenerating)return;deleting=true;updateButtons();
             try{
                 const item=items[index],file=imageArchiveLocation(item.url,window.location.href);
-                if(!await deleteImages(file.folder,[file.name],{parent:dialog}))return;
+                if(!await deleteImages(file.folder,[archiveImageURL(file.folder,file.name)],{parent:dialog}))return;
                 if(!view.isConnected)return;
                 items.splice(items.indexOf(item),1);if(!items.length){close();return;}index=Math.min(index,items.length-1);paint();
             }finally{
@@ -213,6 +221,7 @@ export function createModals({
         guard,
         confirmSettings,
         openImage,
+        openPreviewParameters:url=>showImageParameters({url},{parent:getSettingsPopup()?.dlg,closeLabel:'返回配置'}),
         showPrompt,
         dismissConfirm:()=>pendingSettingsConfirm?.(false),
         hasPendingConfirm:()=>Boolean(pendingSettingsConfirm),

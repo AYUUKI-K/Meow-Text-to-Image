@@ -142,7 +142,7 @@ const action=text=>[...document.querySelectorAll('.miao-button')].find(button=>b
 document.getElementById('miao-nai-menu').click();await settle(()=>document.querySelector('.miao-settings'));
 (document.querySelector('.miao-overview-row[aria-label="图库"]')||[...document.querySelectorAll('.miao-tabs button')].find(b=>b.textContent==='图库')).click();await settle(()=>document.querySelector('.miao-history-tile'));
 check(document.querySelector('.miao-history-pick').hidden&&document.querySelector('.miao-history-selection').hidden&&getComputedStyle(action('清理选中日期')).display==='none','图库默认隐藏选择框、批量工具和日期多选操作');
-action('多选').click();check(!document.querySelector('.miao-history-pick').hidden&&!document.querySelector('.miao-history-selection').hidden&&action('删除选中图片').disabled,'多选后显示选择框和按钮，空选择不可下载删除');
+action('多选').click();check(!document.querySelector('.miao-history-pick').hidden&&document.querySelector('.miao-history-selection').hidden&&action('删除选中图片').disabled,'多选后显示选择框，勾选图片前隐藏批量操作');
 document.querySelector('.miao-history-tile a').click();check(document.querySelector('.miao-history-selection span').textContent==='已选 1 张'&&!document.querySelector('.miao-image-viewer'),'多选时点击缩略图勾选，不打开放大预览');
 action('下一页').click();document.querySelector('.miao-history-tile input').click();check(document.querySelector('.miao-history-selection span').textContent==='已选 2 张','跨页多选保留选择');
 action('取消选择').click();check(document.querySelector('.miao-history-selection').hidden&&document.querySelector('.miao-history-pick').hidden&&!action('多选').hidden,'取消选择退出多选模式并恢复浏览入口');
@@ -161,7 +161,7 @@ image().dispatchEvent(new KeyboardEvent('keydown',{key:'0',bubbles:true}));
 pointer('pointerdown',1,200,200);pointer('pointermove',1,200,300);pointer('pointerup',1,200,300);check(counter()==='2 / 53','上下拖动不误触关闭或切图');
 pointer('pointerdown',1,200,200);pointer('pointercancel',1,200,200);pointer('pointerup',1,200,200);check(view(),'取消手势不误关闭预览');
 image().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));pointer('pointerdown',1,200,200);pointer('pointerup',1,200,200);check(view()&&view().closest('.miao-image-viewer-dialog').dataset.controlsVisible==='true','轻点图片显示操作，不关闭预览');view().closest('.miao-image-viewer-dialog').querySelector('.miao-page-controls button').click();await settle(()=>!view());check(!document.querySelector('.miao-settings').inert&&!document.querySelector('.miao-settings').closest('dialog').inert,'点击关闭后图库恢复操作');
-action('多选').click();check(!document.querySelector('.miao-history-selection').hidden,'关闭预览后可以立即多选');action('取消选择').click();
+action('多选').click();check(!document.querySelector('.miao-history-pick').hidden&&document.querySelector('.miao-history-selection').hidden,'关闭预览后可以立即多选');action('取消选择').click();
 check(!p.calls.length,'图库浏览、预览和多选均不发送生图请求');
 }catch(error){results.push('FAIL '+error.stack);}document.getElementById('report').textContent=results.join(String.fromCharCode(10));
 if(new URL(location.href).searchParams.has('export-update'))try{

@@ -56,8 +56,25 @@ test('pause after beforeSend or a delayed begin acknowledgement never reaches fe
 });
 test('lost begin/finish replies retry control operations without repeating the image POST',async()=>{
  let sent=0,begins=0,finishes=0;const q=new LeaseQueue(),request=dispatch(q);
- const result=await runWithQueue({url:'https://fixture.invalid',keyHash:hash,sleep:async()=>{},requestJSON:async(url,opts)=>{const result=await request(url,opts);if(url.endsWith('begin-generation')&&++begins===1||url.endsWith('/finish')&&++finishes===1)throw new TypeError('lost reply');return result;},generate:controls=>sendPrepared({source:'nai-generation',send:async()=>{sent++;return 'image';}},controls)});
+ let acknowledge;const acknowledged=new Promise(resolve=>acknowledge=resolve);
+ const result=await runWithQueue({url:'https://fixture.invalid',keyHash:hash,sleep:async()=>{},requestJSON:async(url,opts)=>{const result=await request(url,opts);if(url.endsWith('begin-generation')&&++begins===1||url.endsWith('/finish')&&++finishes===1)throw new TypeError('lost reply');if(url.endsWith('/finish'))acknowledge();return result;},generate:controls=>sendPrepared({source:'nai-generation',send:async()=>{sent++;return 'image';}},controls)});
+ await acknowledged;
  assert.equal(result,'image');assert.equal(sent,1);assert.equal(begins,2);assert.equal(finishes,2);assert.equal(q.stats().active,0);
+});
+test('a slow finish never delays the received image or grants the next sender early',{timeout:2000},async()=>{
+ const q=new LeaseQueue(),request=dispatch(q),next=who('successor');
+ let release,acknowledge,finishStarted=false,posts=0;
+ const pending=new Promise(resolve=>release=resolve),done=new Promise(resolve=>acknowledge=resolve);
+ const result=await runWithQueue({url:'https://fixture.invalid',keyHash:hash,requestJSON:async(url,options)=>{
+  if(!url.endsWith('/finish'))return request(url,options);
+  finishStarted=true;
+  await pending;
+  const result=await request(url,options);acknowledge();return result;
+ },generate:controls=>sendPrepared({source:'nai-generation',send:async()=>{posts++;return 'bytes';},postprocess:body=>{assert.equal(finishStarted,true);return body;}},controls)});
+ assert.equal(result,'bytes');assert.equal(posts,1);
+ assert.equal(q.join(next).your_turn,false);
+ release();await done;
+ assert.equal(q.turn(next).your_turn,true);
 });
 test('all lost begin replies submit zero images and retain only bounded protection',async()=>{
  let now=0,sent=0;const q=new LeaseQueue({now:()=>now}),request=dispatch(q);
@@ -113,11 +130,14 @@ test('new client 429 releases without legacy cooldown; queue errors and ambiguou
   else{assert.equal(q.lanes.get(hash).active.phase,'uncertain');assert.equal(q.lanes.get(hash).cooldownUntil,undefined);}
  }
 });
-test('new Node backup server negotiates capability and releases after a single response',async()=>{
+test('new Node backup server negotiates capability and releases after a single response',{timeout:3000},async()=>{
  const {createQueueServer}=await import('../queue-service/service.mjs');
- const q=new LeaseQueue(),server=createQueueServer({queue:q});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const q=new LeaseQueue(),finish=q.finish.bind(q);
+ const released=new Promise(resolve=>{q.finish=body=>{const result=finish(body);resolve(result);return result;};});
+ const server=createQueueServer({queue:q});await new Promise(r=>server.listen(0,'127.0.0.1',r));
  try{
   let sent=0;assert.equal(await runWithQueue({url:'http://127.0.0.1:'+server.address().port,keyHash:hash,generate:controls=>sendPrepared({source:'nai-generation',send:async()=>{sent++;return 'image';}},controls)}),'image');
+  assert.equal((await released).finished,true);
   assert.equal(sent,1);assert.equal(q.stats().active,0);
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
 });

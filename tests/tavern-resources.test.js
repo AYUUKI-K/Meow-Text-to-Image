@@ -14,7 +14,7 @@ const prompt={capture:{start:'绘图开始',end:'绘图结束'},frame:true,dialo
 const entry=(uid,comment,content)=>({uid,comment,content,constant:true,disable:false});
 const groups=(globalLore=[])=>({globalLore,characterLore:[],chatLore:[],personaLore:[]});
 
-function fixture({legacy=true,onDelete}={}){
+function fixture({legacy=true,onDelete,rules=[]}={}){
     const modified=structuredClone(bundled);
     modified.entries[1].content=modified.entries[1].content.replace('::ELLA}}','::{{user}} test-persona}}');
     modified.entries[4].disable=true;
@@ -35,14 +35,14 @@ function fixture({legacy=true,onDelete}={}){
     };
     const host={getRequestHeaders:()=>({}),eventTypes:{},powerUserSettings:{},characters:[{data:{extensions:{world:linkedName}}}]};
     const calls=[];
-    let failSave=false;
+    let failSave=false,scripts=[{id:'user-rule',scriptName:'User fixture',findRegex:'fixture',replaceString:''}];
     const manager=createTavernResources({settings,worlds,context:()=>host,
         updater:{
             async loadBuiltinWorld(){return structuredClone(bundled);},
-            async load(){return {manifest:BUNDLED_RESOURCES,world:JSON.stringify(bundled),rules:[]};},
+            async load(){return {manifest:BUNDLED_RESOURCES,world:JSON.stringify(bundled),rules};},
             changed(){},
         },
-        regex:{SCRIPT_TYPES:{GLOBAL:0},getScriptsByType:()=>[],saveScriptsByType:async()=>{}},
+        regex:{SCRIPT_TYPES:{GLOBAL:0},getScriptsByType:()=>scripts,saveScriptsByType:async next=>{scripts=next;}},
         async persist(){if(failSave)throw Error('fixture save failed');},
         async fetchImpl(route,{body}){
             const {name,data}=JSON.parse(body);
@@ -56,8 +56,23 @@ function fixture({legacy=true,onDelete}={}){
             return new Response(null,{status:204});
         },
     });
-    return {books,calls,manager,host,settings,worlds,failSave:()=>{failSave=true;}};
+    return {books,calls,manager,host,settings,worlds,readScripts:()=>scripts,failSave:(value=true)=>{failSave=value;}};
 }
+
+test('resource update rolls back host regex if settings fail and can be retried',async()=>{
+    const rule={id:'bundled-rule',scriptName:'Bundled fixture',findRegex:'bundled',replaceString:''};
+    const {manager,settings,readScripts,failSave}=fixture({legacy:false,rules:[rule]});
+    const before=structuredClone(readScripts());
+    failSave();
+    await assert.rejects(manager.installDefaults(),/fixture save failed/);
+    assert.deepEqual(readScripts(),before);
+    assert.equal(settings.installed,false);
+    assert.equal(settings.resourceRevision,undefined);
+    failSave(false);
+    await manager.installDefaults();
+    assert.deepEqual(readScripts(),[...before,rule]);
+    assert.equal(settings.resourceRevision,BUNDLED_RESOURCES.revision);
+});
 
 test('legacy source migration recognizes custom books and keeps secondary selections',()=>{
     assert.equal(drawingSource({tagSource:'main',world:WORLD_NAME}),'builtin');

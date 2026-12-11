@@ -100,12 +100,13 @@ test('resource upgrade preserves persona/options; TT retention protects examples
   await mobile.locator('#miao-nai-menu').click();await mobile.locator('.miao-overview').getByRole('button',{name:'图库',exact:true}).click();await mobile.locator('.miao-history-tile').first().waitFor();await mobile.setViewportSize({width:375,height:780});
   const directory=mobile.getByRole('combobox',{name:'管理目录',exact:true});
   await mobile.getByRole('button',{name:'多选',exact:true}).click();
+  assert.equal(await mobile.getByRole('button',{name:'下载选中图片',exact:true}).isVisible(),false);
   await mobile.locator('.miao-history-pick input').first().check();
   assert.equal(await mobile.getByRole('button',{name:'删除选中图片',exact:true}).isEnabled(),true);
   await directory.selectOption('delayed-gallery');
   await mobile.waitForFunction(()=>typeof window.preview.releaseGallery==='function');
   assert.equal(await mobile.locator('.miao-history-tile').count(),0);
-  assert.equal(await mobile.getByRole('button',{name:'删除选中图片',exact:true}).isEnabled(),false);
+  assert.equal(await mobile.getByRole('button',{name:'删除选中图片',exact:true}).isVisible(),false);
   await directory.selectOption('miao-nai');
   await mobile.locator('.miao-history-tile').first().waitFor();
   await mobile.evaluate(async()=>{window.preview.releaseGallery();await new Promise(resolve=>requestAnimationFrame(resolve));});
@@ -123,6 +124,29 @@ test('resource upgrade preserves persona/options; TT retention protects examples
   await mobile.evaluate(name=>window.preview.settings.promptFavorites[0].images.push('/user/images/miao-nai/'+name),original.eight);
   await mobile.locator('[data-action=confirm]').click();await mobile.waitForFunction(name=>!window.preview.files.includes(name),original.four);
   const remaining=await mobile.evaluate(()=>window.preview.files);assert.equal(remaining.length,7);for(const key of ['recent','two','eight','sample','favorite','profile','saved'])assert.ok(remaining.includes(original[key]));
+  const legacyPath='/user/images/miao-nai/legacy/'+original.recent;
+  await mobile.evaluate(({name,path})=>{
+   const p=window.preview,fetchFixture=window.fetch;
+   p.settings.imageArchive[path]={name,folder:'miao-nai/legacy',cardId:'card:legacy-fixture',cardName:'Legacy fixture'};
+   window.fetch=(url,options)=>{
+    if(url==='/api/images/delete'&&JSON.parse(options.body).path===path.slice(1)){
+     p.deletedLegacyPath=path;
+     return Promise.resolve(new Response('OK'));
+    }
+    return fetchFixture(url,options);
+   };
+  },{name:original.recent,path:legacyPath});
+  await refresh.click();
+  const legacyTile=mobile.locator('.miao-history-tile').filter({has:mobile.locator(`img[data-miao-original-url="${legacyPath}"]`)});
+  await legacyTile.waitFor();
+  await mobile.getByRole('button',{name:'多选',exact:true}).click();
+  await legacyTile.locator('input').check();
+  assert.equal(await mobile.locator('.miao-history-pick input:checked').count(),1);
+  await mobile.getByRole('button',{name:'删除选中图片',exact:true}).click();
+  await mobile.locator('[data-action=confirm]').click();
+  await legacyTile.waitFor({state:'detached'});
+  assert.deepEqual(await mobile.evaluate(({name,path})=>[window.preview.deletedLegacyPath,window.preview.files.includes(name),path in window.preview.settings.imageArchive],{name:original.recent,path:legacyPath}),[legacyPath,true,false]);
+  await mobile.getByRole('button',{name:'取消选择',exact:true}).click();
   await mobile.evaluate(()=>window.preview.failImageDelete=true);await mobile.getByRole('button',{name:'清理 1 天外',exact:true}).click();await mobile.locator('.miao-confirmation-layer').waitFor();await mobile.locator('[data-action=confirm]').click();await mobile.waitForFunction(()=>window.miaoTestToasts.some(item=>item.type==='error'));
   const short=await mobile.evaluate(()=>window.miaoTestToasts.filter(item=>item.type==='error').at(-1).message);assert.ok(short.length<160);assert.equal(short.includes('\n'),false);
   await mobile.evaluate(()=>window.miaoTestToasts.filter(item=>item.type==='error').at(-1).options.onclick());await mobile.locator('.miao-error-copy').waitFor();assert.equal(await mobile.locator('.miao-error-details').getAttribute('open'),null);

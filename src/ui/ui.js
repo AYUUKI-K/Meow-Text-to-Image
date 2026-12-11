@@ -17,7 +17,7 @@ const panelMemory=new WeakMap();
 
 export function createSettingsPanel({
     settings,save,persistSettings,confirmDeleteProfiles,confirmCustomVibeOrigin,exportPromptFile,
-    restorePromptPreview,refreshProfilePreview,getPreviewState,initialTab,initialFavorite,favorites,
+    restorePromptPreview,refreshProfilePreview,getPreviewState,openPreviewParameters,initialTab,initialFavorite,favorites,
     saveFavorite,removeFavorite,generateFavorite,sceneFromImage,collectImage,getResourceStatus,
     checkResources,onChange,onError,saveKey,saveCustomConnection,testImage,installDefaults,
     installWorld,installRegex,listDrawingWorlds,saveCustomDrawingWorld,readWorldOptions,saveWorldOptions,
@@ -233,7 +233,7 @@ export function createSettingsPanel({
         else if(activeTab==='config')({commit:commitPage,afterSave}=mountConfigView({
             root,body,settings,p,models,memory,helpers:{node,safe,section,action,field,switchRow,showPreparedFile},state,
             save,persistSettings,confirmDeleteProfiles,exportPromptFile,restorePromptPreview,
-            refreshProfilePreview,getPreviewState,listVibes,openImage,bindImage,render,onError,
+            refreshProfilePreview,getPreviewState,listVibes,openImage,openPreviewParameters,bindImage,render,onError,
             isCurrentEpoch:()=>epoch===renderEpoch,
         }));
         else if(activeTab==='favorites'){

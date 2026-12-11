@@ -24,7 +24,7 @@ import {summarizeError} from './src/platform/error-summary.js';
 import {promptFileData,promptBundleData,promptFilename,PROMPT_FILE_LIMIT,PROMPT_BUNDLE_LIMIT} from './src/prompts/prompt-files.js';
 import {editedTag} from './src/prompts/tag-edit.js';
 import {secondaryEnabled,manualSecondaryGeneration,secondaryConnection,secondaryChatURL,requestSecondaryModels,secondaryPattern} from './src/prompts/secondary-tags.js';
-import {isPendingSwipe,visibleAssistantMessage} from './src/chat/visible-message.js';
+import {isPendingSwipe,replyProcessor,visibleAssistantMessage} from './src/chat/visible-message.js';
 import {readSecondaryLibrary,secondaryPresetFile} from './src/prompts/secondary-presets.js';
 import {readSecondaryTags,writeSecondaryTags,removeSecondarySwipe,secondaryBlocks} from './src/chat/secondary-tags.js';
 import {captureMacroValues,expandRoleTags,roleList} from './src/chat/secondary-placement.js';
@@ -193,7 +193,7 @@ const direct=createDirectClient({settings,save,onDiagnostic:entry=>console.error
 },unzipPNG:unzipNAIPNG});
 
 const translatePrompt=createPromptTranslator({getHeaders:()=>ctx().getRequestHeaders()});
-const {showPopup,errorPopup,guard,confirmSettings,openImage,showPrompt,dismissConfirm,hasPendingConfirm}=createModals({
+const {showPopup,errorPopup,guard,confirmSettings,openImage,openPreviewParameters,showPrompt,dismissConfirm,hasPendingConfirm}=createModals({
     settings,isTT,save,copyText,callGenericPopup,POPUP_TYPE,notices,translatePrompt,
     imageRecord,bindImage,deleteImages,
     getSettingsHost:()=>settingsHost,getSettingsPopup:()=>settingsPopup,openSettings,
@@ -245,6 +245,18 @@ const {generationIdentity,captureTarget,liveMessage,taskTarget}=createImageTaskT
 });
 function taskFor(message,block){
     return [...running.values()].find(task=>{const target=taskTarget(task);return target?.message===message&&target.block.start===block.start;});
+}
+function renderTaskLookup(){
+    const byMessage=new Map();
+    for(const task of running.values()){
+        const target=taskTarget(task);
+        if(!target)continue;
+        const {message,block}=target;
+        if(!byMessage.has(message))byMessage.set(message,new Map());
+        const slots=byMessage.get(message);
+        if(!slots.has(block.start))slots.set(block.start,task);
+    }
+    return (message,block)=>byMessage.get(message)?.get(block.start);
 }
 function generate(message,block,{automatic=false,egg,requiresFinalEggTag=false}={}) {
     const chat=currentChat(),swipe=message.swipe_id??0;
@@ -530,49 +542,48 @@ async function cleanOldImages(folder,days,visibleImages){
     const visible=new Set(visibleImages.map(image=>image.url)),current=(await listImages(folder)).filter(image=>visible.has(image.url));
     const plan=planHistoryCleanup(current,{days,profiles:settings.profiles,favorites:favorites.list(),base:location.href});
     if(!plan.images.length){notices.info('没有符合条件的历史图片；收藏和例图会保留','历史清理');return false;}
-    return deleteImages(folder,plan.images.map(image=>image.name),{preserveSamples:true,days});
+    return deleteImages(folder,plan.images.map(image=>image.url),{preserveSamples:true,days});
 }
-async function deleteImages(folder,names,{parent,preserveSamples=false,days}={}) {
+async function deleteImages(folder,urls,{parent,preserveSamples=false,days}={}) {
+    if(!urls.length)return false;
     folder=validateArchivePath(folder);
-    const listing=await listImages(folder),allowed=new Map();
-    for(const item of listing){if(names.includes(item.name)&&allowed.has(item.name)&&allowed.get(item.name).url!==item.url)throw Error('存在不同目录的同名图片，请进入具体目录后清理');allowed.set(item.name,item);}
-    if(!names.length)return;
-    if(names.some(name=>!allowed.has(name)))throw new Error('清理列表已变化，请刷新后重试');
-    names=[...new Set(names)];
+    const listing=await listImages(folder),allowed=new Map(listing.map(image=>[image.url,image]));
+    const selected=[...new Set(urls)].map(url=>allowed.get(url));
+    if(selected.some(image=>!image))throw new Error('清理列表已变化，请刷新后重试');
     const protectedImage=image=>favorites.protects(image.url)||preserveSamples&&isProtectedHistoryImage(image,{profiles:settings.profiles,favorites:favorites.list(),base:location.href});
-    const protectedCount=names.filter(name=>protectedImage(allowed.get(name))).length;
-    names=names.filter(name=>!protectedImage(allowed.get(name)));
+    const candidates=selected.filter(image=>!protectedImage(image));
+    const protectedCount=selected.length-candidates.length;
     if(protectedCount)notices.info(`已保留 ${protectedCount} 张收藏或配置例图`,'喵喵文生图');
-    if(!names.length)return false;
-    const question=el('div');question.append(el('p',`删除 ${names.length} 张图片？目录：${folder}`),el('p','永久删除后，聊天中引用的原图也将失效。'));
+    if(!candidates.length)return false;
+    const question=el('div');question.append(el('p',`删除 ${candidates.length} 张图片？目录：${folder}`),el('p','永久删除后，聊天中引用的原图也将失效。'));
     if(preserveSamples)question.append(el('p',`范围：当前分类中超过 ${days}×24 小时的图片。收藏提示词、收藏图片和配置例图保留。`));
     const previews=el('div',undefined,'miao-history-grid');
-    for(const name of names.slice(0,24)){const image=el('img');image.alt=name;bindImage(image,allowed.get(name).url,{lazy:true});previews.append(image);}
-    if(names.length>24)question.append(el('p',`共 ${names.length} 张，下方预览前 24 张。`));
+    for(const {name,url} of candidates.slice(0,24)){const image=el('img');image.alt=name;bindImage(image,url,{lazy:true});previews.append(image);}
+    if(candidates.length>24)question.append(el('p',`共 ${candidates.length} 张，下方预览前 24 张。`));
     question.append(previews);
     if(!await confirmSettings(question,'删除图片',{parent}))return false;
     const removed=[];let failure;
-    for(const name of names){
-        if(protectedImage(allowed.get(name)))continue;
-        try{await imageAPI('delete',{path:`user/images/${allowed.get(name).folder}/${name}`});removed.push(name);}
+    for(const image of candidates){
+        if(protectedImage(image))continue;
+        try{await imageAPI('delete',{path:`user/images/${image.folder}/${image.name}`});removed.push(image);}
         catch(error){failure=error;break;}
     }
-    const paths=removed.map(name=>`user/images/${allowed.get(name).folder}/${name}`);let changed=false;
-    for(const name of removed)delete settings.imageArchive[archiveImageURL(allowed.get(name).folder,name)];if(removed.length)save();
+    const paths=removed.map(image=>`user/images/${image.folder}/${image.name}`);let changed=false;
+    for(const {url} of removed)delete settings.imageArchive[url];if(removed.length)save();
     for(const message of ctx().chat)for(const {swipe,slot,record} of swipeImageRecords(message)){
         if(markImageVersionsDeleted(record,paths)){changed=true;writeSwipeImage(message,swipe,slot,record);}
     }
     for(const p of settings.profiles)if(p.preview?.url){try{const loc=imageArchiveLocation(p.preview.url,location.href);if(paths.includes(`user/images/${loc.folder}/${loc.name}`)){delete p.preview;save();settingsHost?.dispatchEvent(new Event('miao-profile-previews'));}}catch{}}
     if(changed)await ctx().saveChat();renderAll();
-    for(const name of removed){
+    for(const {url} of removed){
         try{
-            const caches=await imagePresentation.legacyCachePaths(allowed.get(name).url);
+            const caches=await imagePresentation.legacyCachePaths(url);
             await Promise.allSettled(caches.map(path=>imageAPI('delete',{path})));
         }catch{}
     }
     if(removed.length)notices.success(`已清理 ${removed.length} 张图片`);
     if(failure)throw failure;
-    return true;
+    return removed.length>0;
 }
 async function openSettings(initialTab,initialFavorite,initialPage) {
     if(initialTab==='favorites'&&!favoritesEnabled(settings))throw Error('请先在「生成」页开启收藏提示词');
@@ -584,7 +595,7 @@ async function openSettings(initialTab,initialFavorite,initialPage) {
         collectImage:url=>openSettings('favorites',draftFromImage(url)),
         getResourceStatus:()=>({...resourceUpdater.snapshot(),legacyWorldCleanupError}),checkResources:resourceUpdater.check,onError:errorPopup,
         confirmDeleteProfiles:profiles=>{const question=el('div'),list=el('ul',undefined,'miao-delete-profile-list');question.append(el('p',`删除选中的 ${profiles.length} 个串？`));for(const profile of profiles)list.append(el('li',profile.name));question.append(list,el('p','只移除配置，保留已保存的例图文件和聊天图片。'));return confirmSettings(question,`删除 ${profiles.length} 个串`);},
-        refreshProfilePreview:(profile,options)=>profilePreviews.refresh(profile,{...options,scope:{folder:validateFolder(settings.folder),...generationOptions(settings)}}),getPreviewState:profile=>profilePreviews.state(profile),
+        refreshProfilePreview:(profile,options)=>profilePreviews.refresh(profile,{...options,scope:{folder:validateFolder(settings.folder),...generationOptions(settings)}}),getPreviewState:profile=>profilePreviews.state(profile),openPreviewParameters,
         exportPromptFile,restorePromptPreview:async(preview,profile)=>{
             const data=await previewPNG(preview);ensureProfileIds([profile]);
             const url=await saveGeneratedImage(data,validateFolder(settings.folder),`sample-${Date.now()}-${randomId()}`);
@@ -654,8 +665,8 @@ async function extractVisibleReplyTags(){
     const host=ctx(),viewport=window.visualViewport;
     const message=visibleAssistantMessage(host.chat,document.getElementById('chat'),viewport?.offsetTop??0,viewport?.height??window.innerHeight);
     if(!message){notices.info('请滚动到要生成绘图提示词的 AI 回复','喵喵文生图');return;}
-    const index=host.chat.indexOf(message),processor=host.streamingProcessor,text=message.mes?.trim();
-    if(!text||text==='...'||isPendingSwipe(message)||(processor?.messageId===index&&processor.isFinished===false)||
+    const processor=replyProcessor(host,host.chat.indexOf(message)),text=message.mes?.trim();
+    if(!text||text==='...'||isPendingSwipe(message)||processor?.isFinished===false||
         (message===latestImageMessage(host.chat)&&streamActive&&generationChat===currentChat())){
         notices.info('请等待本楼回复完成','喵喵文生图');return;
     }
@@ -715,7 +726,7 @@ const chatImageCards=createChatImageCards({
 });
 const {describeCard,makeCard,bindingFor}=chatImageCards;
 const {render:renderAll}=createChatImageRenderer({
-    ctx,el,blocks,describeCard,makeCard,bindingFor,
+    ctx,el,blocks,describeCard,makeCard,bindingFor,renderTaskLookup,
     feedbackFor:message=>secondaryGeneration.feedbackFor(message),
     isStreaming:message=>streamActive&&generationChat===currentChat()&&message===latestImageMessage(ctx().chat),
     captureSettings,reasoningFormat,onChatMutation:scheduleRender,
@@ -727,7 +738,7 @@ const secondaryGeneration=createSecondaryGeneration({
     captureSettings,reasoningFormat,roleBindingSnapshot,
     readEggMarker:()=>eggMarkerCache.read(),
     readKey:url=>secondaryVault(url).get(),
-    blocks,imageState:state,generate,notices,
+    blocks,generate,notices,
     onFeedback:scheduleRender,refreshCards:renderAll,refreshSecondaryMessage,onError:errorPopup,
 });
 
@@ -783,14 +794,15 @@ async function init() {
     for(const name of ['CHAT_LOADED','MORE_MESSAGES_LOADED','USER_MESSAGE_RENDERED','MESSAGE_RECEIVED','CHARACTER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED','MESSAGE_EDITED'])if(c.eventTypes[name])c.eventSource.on(c.eventTypes[name],(messageId,type)=>{
         if(name==='CHAT_LOADED'||name==='MORE_MESSAGES_LOADED')secondaryGeneration.rememberLoadedMessages();
         if(name==='MESSAGE_RECEIVED'||name==='CHARACTER_MESSAGE_RENDERED')secondaryGeneration.receiveReply(name,messageId,type);
-        const {chat,streamingProcessor}=ctx(),latestIndex=chat.length-1;
-        const processor=Number(streamingProcessor?.messageId)===latestIndex?streamingProcessor:null;
+        const host=ctx(),{chat}=host,latestIndex=chat.length-1;
+        const processor=replyProcessor(host,latestIndex);
         const text=chat[latestIndex]?.mes?.trim();
         // A render without a reply type can be a draft. Let GENERATION_ENDED finish it.
         const finishedReply=name==='CHARACTER_MESSAGE_RENDERED'&&Number(messageId)===latestIndex&&
             text&&text!=='...'&&!isPendingSwipe(chat[latestIndex])&&processor?.isFinished!==false&&
             (type||processor?.isFinished===true||!c.eventTypes.GENERATION_ENDED);
-        if(name==='MESSAGE_SWIPED'||finishedReply){
+        const latestSwiped=name==='MESSAGE_SWIPED'&&(messageId==null||Number(messageId)===latestIndex);
+        if(latestSwiped||finishedReply){
             streamActive=false;generationChat=null;
         }
         if(finishedReply)finishAutoSession();

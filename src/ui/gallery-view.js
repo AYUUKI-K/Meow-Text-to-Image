@@ -62,9 +62,13 @@ export function mountGalleryView({
     }));
     const downloadSelected=node('button','下载选中图片','miao-button');downloadSelected.type='button';downloadSelected.disabled=true;imageControls.insertBefore(downloadSelected,removeSelected);
     let downloading=false;
-    downloadSelected.onclick=safe(async()=>{if(downloading)return;downloading=true;downloadSelected.textContent='正在下载…';updateSelection();try{await downloadImages(images.filter(image=>selectedImages.has(image.name)));}finally{downloading=false;downloadSelected.textContent='下载选中图片';updateSelection();}});
-    action(imageControls,'取消选择',()=>{multiSelect=false;clearSelection();draw();});
-    const updateSelection=()=>{imageControls.hidden=!multiSelect;multiButton.hidden=multiSelect;selectionCount.textContent=`已选 ${selectedImages.size} 张`;removeSelected.disabled=deleting||!selectedImages.size;downloadSelected.disabled=downloading||!selectedImages.size;};
+    downloadSelected.onclick=safe(async()=>{if(downloading)return;downloading=true;downloadSelected.textContent='正在下载…';updateSelection();try{await downloadImages(images.filter(image=>selectedImages.has(image.url)));}finally{downloading=false;downloadSelected.textContent='下载选中图片';updateSelection();}});
+    const updateSelection=()=>{
+        imageControls.hidden=!multiSelect||!selectedImages.size;
+        multiButton.textContent=multiSelect?'取消选择':'多选';
+        selectionCount.textContent=`已选 ${selectedImages.size} 张`;
+        removeSelected.disabled=deleting||!selectedImages.size;downloadSelected.disabled=downloading||!selectedImages.size;
+    };
     const list=node('div',undefined,'miao-history-list');list.setAttribute('aria-live','polite');cleanup.append(list);
 
     let drawRevision=0;
@@ -88,16 +92,16 @@ export function mountGalleryView({
             check.checked=selectedDays.has(day);
             check.onchange=()=>check.checked?selectedDays.add(day):selectedDays.delete(day);
             label.append(check,node('span',day),node('small',`共 ${counts.get(day)} 张`));row.append(label);
-            action(row,'清理',()=>deleteFromCurrentFolder(images.filter(image=>image.day===day).map(image=>image.name)));
+            action(row,'清理',()=>deleteFromCurrentFolder(images.filter(image=>image.day===day).map(image=>image.url)));
             group.append(row);
             const gallery=node('div',undefined,'miao-history-grid');
             for(const image of paged.items.filter(i=>i.day===day)){
-                const tile=node('article',undefined,'miao-history-tile');tile.dataset.selected=String(selectedImages.has(image.name));
+                const tile=node('article',undefined,'miao-history-tile');tile.dataset.selected=String(selectedImages.has(image.url));
                 const link=node('a');
                 link.setAttribute('role','button');
                 link.tabIndex=0;
                 bindButtonPress(link,safe(async()=>{
-                    if(multiSelect){selectImage(!selectedImages.has(image.name));return;}
+                    if(multiSelect){selectImage(!selectedImages.has(image.url));return;}
                     const top=body.scrollTop,folder=selectedFolder;
                     await openImage(image.url,image.name,images);
                     if(folder===selectedFolder&&cleanup.isConnected){
@@ -117,8 +121,8 @@ export function mountGalleryView({
                 tile.append(link);
                 if(favoritesEnabled(settings))action(tile,'收藏提示词',()=>collectImage(image.url));
                 const selectImage=value=>{
-                    if(value)selectedImages.add(image.name);
-                    else selectedImages.delete(image.name);
+                    if(value)selectedImages.add(image.url);
+                    else selectedImages.delete(image.url);
                     checkbox.checked=value;
                     tile.dataset.selected=String(value);
                     updateSelection();
@@ -126,7 +130,7 @@ export function mountGalleryView({
                 const pick=node('label',undefined,'miao-history-pick'),checkbox=node('input');
                 pick.hidden=!multiSelect;
                 checkbox.type='checkbox';
-                checkbox.checked=selectedImages.has(image.name);
+                checkbox.checked=selectedImages.has(image.url);
                 checkbox.setAttribute('aria-label','选择图片 '+image.name);
                 checkbox.onchange=()=>selectImage(checkbox.checked);
                 pick.append(checkbox);
@@ -161,14 +165,14 @@ export function mountGalleryView({
             if(current())list.removeAttribute('aria-busy');
         }
     }
-    async function deleteFromCurrentFolder(names){
+    async function deleteFromCurrentFolder(urls){
         if(deleting)return;
         deleting=true;updateSelection();
         const target=selectedFolder;
-        try{if(await deleteImages(target,names)&&target===selectedFolder&&cleanup.isConnected)await refresh();}
+        try{if(await deleteImages(target,urls)&&target===selectedFolder&&cleanup.isConnected)await refresh();}
         finally{deleting=false;if(cleanup.isConnected)updateSelection();}
     }
-    const multiButton=action(controls,'多选',()=>{multiSelect=true;draw();});
+    const multiButton=action(controls,'多选',()=>{multiSelect=!multiSelect;clearSelection();draw();});
     action(controls,'刷新列表',refresh);
     const retention=node('div',undefined,'miao-history-retention');
     retention.append(node('span','清理旧图','miao-retention-label'));
@@ -182,7 +186,7 @@ export function mountGalleryView({
     retention.append(node('p','按生成时间清理当前分类，保留收藏图片和配置例图。','miao-muted'));cleanup.insertBefore(retention,controls);
     const cleanDates=action(controls,'清理选中日期',()=>{
         if(!selectedDays.size)throw new Error('请先勾选需要清理的日期');
-        return deleteFromCurrentFolder(images.filter(image=>selectedDays.has(image.day)).map(image=>image.name));
+        return deleteFromCurrentFolder(images.filter(image=>selectedDays.has(image.day)).map(image=>image.url));
     });
     refresh();
     return {commit};

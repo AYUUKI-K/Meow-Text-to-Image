@@ -7,7 +7,7 @@ import { filterDrawingWorldEntries } from '../resources/resources.js';
 import { planSecondaryUpdate, saveSecondaryUpdate } from './secondary-application.js';
 import { expandRoleTags, numberedReply, roleList } from './secondary-placement.js';
 import { prepareSecondaryChat, readSecondaryTags, secondaryProfiles } from './secondary-tags.js';
-import { assistantMessage, isPendingSwipe } from './visible-message.js';
+import { assistantMessage, isPendingSwipe, replyProcessor } from './visible-message.js';
 
 const secondaryTagTimeoutMs=5*60*1000;
 
@@ -15,7 +15,7 @@ const secondaryTagTimeoutMs=5*60*1000;
 export function createSecondaryGeneration({
     settings,ctx,currentChat,isCurrentUser,globalVariables,regexEngine,
     captureSettings,reasoningFormat,roleBindingSnapshot,readEggMarker,readKey,
-    blocks,imageState,generate,notices,onFeedback,refreshCards,refreshSecondaryMessage,onError,
+    blocks,generate,notices,onFeedback,refreshCards,refreshSecondaryMessage,onError,
 }){
     let secondarySession=null,secondaryJob=null;
     let secondaryRequestPreview=null,secondaryFeedback=null;
@@ -84,7 +84,7 @@ export function createSecondaryGeneration({
         secondarySession=null;
         if(!secondaryReady())return;
         const message=latestImageMessage(ctx().chat);
-        secondarySession={chat:currentChat(),type,message,text:message?.mes,swipe:message?.swipe_id??0,signal:options?.signal};
+        secondarySession={chat:currentChat(),type,message,text:message?.mes,swipe:message?.swipe_id??0,pendingSwipe:isPendingSwipe(message),signal:options?.signal};
     }
 
     function generationEnded(){
@@ -271,7 +271,7 @@ export function createSecondaryGeneration({
             const {anchors,count}=returned;
             const previousTags=readSecondaryTags(message,swipe);
             const plan=planSecondaryUpdate({
-                text,drawings:tags,anchors,count,pattern:settings.pattern,format:reasoningFormat(),originalBlocks:[],previousTags,
+                text,drawings:tags,anchors,count,pattern:settings.pattern,format:reasoningFormat(),previousTags,
             });
             if(!plan.inserted.length&&!plan.sidecar.length){
                 if(inline)throw Error('副API 未返回可用的绘图提示词');
@@ -280,9 +280,7 @@ export function createSecondaryGeneration({
             }
             expectedText=plan.text;
             try{
-                await saveSecondaryUpdate(message,swipe,plan,{
-                    readImage:slot=>imageState(message,`${swipe}:${slot}`),saveChat:()=>ctx().saveChat(),
-                });
+                await saveSecondaryUpdate(message,swipe,plan,()=>ctx().saveChat());
             }catch(error){expectedText=text;throw error;}
             if(!current())return;
             if(secondaryRequestPreview?.message===message)secondaryRequestPreview.text=plan.text;
@@ -330,11 +328,12 @@ export function createSecondaryGeneration({
         return settings.enabled&&secondaryEnabled(settings);
     }
     function stoppedSecondaryStream(host,messageId){
-        const processor=host.streamingProcessor;
-        return processor?.messageId===messageId&&(processor.isStopped||processor.abortController?.signal?.aborted);
+        const processor=replyProcessor(host,messageId);
+        return processor?.isStopped||processor?.abortController?.signal?.aborted;
     }
     function isNewSecondaryReply(session,message){
         if(message!==session.message)return true;
+        if(session.pendingSwipe&&(message.swipe_id??0)===session.swipe&&message.swipes?.[session.swipe]===message.mes)return true;
         const wasPlaceholder=!session.text?.trim() || session.text.trim()==='...';
         return (wasPlaceholder || ['swipe','continue','regenerate','appendFinal'].includes(session.type))&&
             (message.mes!==session.text||(message.swipe_id??0)!==session.swipe);
@@ -350,8 +349,7 @@ export function createSecondaryGeneration({
             if(session.chat!==currentChat()||session.signal?.aborted||stoppedSecondaryStream(host,host.chat.length-1)){
                 secondarySession=null;return;
             }
-            const processor=host.streamingProcessor;
-            const matchingProcessor=processor?.messageId===host.chat.length-1?processor:null;
+            const matchingProcessor=replyProcessor(host,host.chat.length-1);
             const text=message?.mes?.trim();
             const awaitingBody=session.ended&&(!message||(message.role!=='tool'&&(!text||text==='...'||isPendingSwipe(message))));
             if(awaitingBody||matchingProcessor?.isFinished===false||session.streaming&&!session.finalReply&&!(session.ended&&matchingProcessor?.isFinished===true)){

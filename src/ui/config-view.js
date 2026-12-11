@@ -9,7 +9,7 @@ import {bindButtonPress} from './button-press.js';
 export function mountConfigView({
     root,body,settings,p,models,memory,helpers,state,save,persistSettings,
     confirmDeleteProfiles,exportPromptFile,restorePromptPreview,refreshProfilePreview,
-    getPreviewState,listVibes,openImage,bindImage,render,onError,isCurrentEpoch,
+    getPreviewState,listVibes,openImage,openPreviewParameters,bindImage,render,onError,isCurrentEpoch,
 }){
     const {node,safe,section,action,field,switchRow,showPreparedFile}=helpers;
     let vibeRevision=0;
@@ -147,6 +147,7 @@ export function mountConfigView({
     const refreshSample=node('button','刷新例图','miao-button');refreshSample.type='button';sampleHeading.append(refreshSample);samples.append(sampleHeading);
     const enlargeSample=node('button','放大例图','miao-button');enlargeSample.type='button';enlargeSample.disabled=!p.preview?.url;sampleHeading.append(enlargeSample);
     enlargeSample.onclick=safe(async()=>{if(!p.preview?.url)return;enlargeSample.disabled=true;try{await openImage(p.preview.url);}finally{state.paintPreviews();}});
+    const sampleParameters=action(sampleHeading,'例图参数',()=>p.preview?.url&&openPreviewParameters(p.preview.url));
     const gallery=node('div',undefined,'miao-sample-gallery'),views=[];
     gallery.dataset.scrollKey='profile-gallery';gallery.setAttribute('role','group');gallery.setAttribute('aria-label','配置例图选择');
     samples.append(gallery);strategy.insertBefore(samples,eggToggle);
@@ -184,6 +185,7 @@ export function mountConfigView({
     }
     paintNames();
     const promptDetails=node('details',undefined,'miao-sample-prompt');promptDetails.append(node('summary','例图提示词'));samples.append(promptDetails);
+    promptDetails.append(node('p','例图固定 512×512。自动例图使用固定种子，手动刷新使用随机种子。','miao-muted'));
     const samplePrompt=field(promptDetails,'通用提示词',state.samplePromptDraft??settings.samplePrompt,value=>{state.samplePromptDraft=value;memory.samplePromptDraft=value;},{type:'textarea'});
     samplePrompt.setAttribute('aria-label','例图提示词');
     const commit=async()=>{if(!samplePrompt.value.trim())throw Error('请填写例图提示词');settings.samplePrompt=samplePrompt.value.trim();state.samplePromptDraft=undefined;delete memory.samplePromptDraft;save();};
@@ -196,7 +198,7 @@ export function mountConfigView({
             if(s.url&&!failed)bindImage(view.image,s.url,{lazy:true});
             view.status.textContent=s.status;view.status.hidden=!s.status;
         }
-        const current=getPreviewState(p);enlargeSample.disabled=!current.url;refreshSample.disabled=current.busy;refreshSample.textContent=current.busy?current.status:'刷新例图';
+        const current=getPreviewState(p);enlargeSample.disabled=sampleParameters.disabled=!current.url;refreshSample.disabled=current.busy;refreshSample.textContent=current.busy?current.status:'刷新例图';
     };
     state.paintPreviews();
     field(profiles,'配置名称',p.name,v=>{p.name=v;paintNames();save();});
