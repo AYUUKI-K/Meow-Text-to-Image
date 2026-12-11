@@ -1,4 +1,5 @@
 import {maskReasoning,renderedBlockRange,stripMarkdownText} from '../core/core.js';
+import {eggBoundary} from './secondary-placement.js';
 
 // Reconcile cards against the host-rendered text and observe replacements of the chat DOM.
 export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bindingFor,renderTaskLookup,feedbackFor,isStreaming,captureSettings,reasoningFormat,onChatMutation}){
@@ -37,6 +38,18 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
         const target=nodes.find(item=>offset<=item.start+item.n.length)||nodes.at(-1);
         const local=Math.max(0,Math.min(target.n.length,offset-target.start));
         const range=document.createRange();range.setStart(target.n,local);range.collapse(true);range.insertNode(node);return true;
+    }
+    function keepEggAfterMeowFM(root,card,message,block){
+        let fold=card.parentElement.closest('details');
+        if(!fold||!root.contains(fold))return;
+        const visible=maskReasoning(message.mes,reasoningFormat());
+        const boundary=eggBoundary(visible);
+        if(!boundary||block.start<boundary.end||
+            visible.slice(boundary.end,block.start).replace(/^\s*┈┈[^\r\n]+┈┈\s*$/,'').trim())return;
+        // A display regex can turn the MeowFM text anchor into a fold.
+        // The saved drawing follows the closing XML, so keep the card outside it.
+        for(let outer=fold.parentElement.closest('details');outer&&root.contains(outer);outer=outer.parentElement.closest('details'))fold=outer;
+        fold.after(card);
     }
     function replaceLiteral(root,literal,node,message,block) {
         const capture=captureSettings();
@@ -121,7 +134,10 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
                         if(old.querySelector('img')&&!old.querySelector('.miao-image-tools')?.hidden&&view.imageURL)card.querySelector('.miao-image-tools').hidden=false;
                         old._cancelGesture?.();old.replaceWith(card);
                     }else if(block.secondary)root.append(card);
-                    else replaceLiteral(root,block.raw,card,message,block);
+                    else {
+                        replaceLiteral(root,block.raw,card,message,block);
+                        keepEggAfterMeowFM(root,card,message,block);
+                    }
                 }
                 for(const old of existing)if(!used.has(old)){old._cancelGesture?.();old.remove();}
             }catch(error){console.error('[喵喵文生图] 渲染楼层插图失败',error);}

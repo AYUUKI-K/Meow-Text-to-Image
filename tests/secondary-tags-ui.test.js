@@ -479,6 +479,11 @@ test('manual secondary gestures extract the visible floor and only the image but
                 if(request)requests.push(request);
                 const role=request?.messages.some(message=>message.content.includes('试用人物 = black hair, yellow eyes'))?'$试用人物$':'short hair';
                 const messages=request?.messages.map(message=>message.content).join('\n')??'';
+                if(messages.includes('折叠彩蛋隔离测试')){
+                    await route.fulfill({headers:{'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type'},
+                        json:{choices:[{message:{content:'<drawings><draw after="meow_FM"><title>茶杯彩蛋</title><tags>START-FIG teacup, sunset END-FIG</tags></draw></drawings>'}}]}});
+                    return;
+                }
                 const recovered=messages.includes('无法定位的回填测试。')?'START-FIG empty station, mist END-FIG':
                     messages.includes('第九楼专属正文。')?'整理如下：\n```xml\n<drawings><draw after="P01"><title>┈雨 & 灯┈┈</title><tags>rain, black umbrella</tags></draw><draw after="P02"><title>缺少结束标签<tags>START-FIG window light END-FIG</tags></draw></drawings>\n```\n完成。':null;
                 if(recovered){
@@ -860,6 +865,35 @@ test('manual secondary gestures extract the visible floor and only the image but
             assert.equal(await page.evaluate(()=>window.preview.calls.length),noMarker.calls);
             await imageCards(noMarker.id).last().getByRole('button',{name:'生成插图',exact:true}).click();
             await page.waitForFunction(n=>window.preview.calls.length===n+1,noMarker.calls);
+            assert.equal(await page.evaluate(()=>{const last=window.preview.calls.at(-1);return last.width??last.parameters.width;}),noMarker.eggWidth);
+            const foldedEgg=await page.evaluate(async()=>{
+                const p=window.preview,id=p.chat.length;
+                const update=p.context.updateMessageBlock;
+                const mes='折叠彩蛋隔离测试。\n\n<meow_FM>两只猫交换茶杯。</meow_FM>';
+                p.context.updateMessageBlock=(index,message)=>{
+                    if(index!==id)return update(index,message);
+                    const html=message.mes.replace(/<meow_FM>([\s\S]*?)<\/meow_FM>/i,
+                        '<details class="fixture-meowfm"><summary>本轮记录</summary><p>$1</p></details>')
+                        .replace(/┈┈茶杯彩蛋┈┈\s*START-FIG[\s\S]*?END-FIG/g,'');
+                    document.querySelector(`#chat .mes[mesid="${id}"] .mes_text`).innerHTML=html;
+                };
+                p.chat.push({name:'Reply',mes,swipes:[mes],swipe_id:0});
+                document.getElementById('chat').insertAdjacentHTML('beforeend',`<div class="mes" mesid="${id}" style="min-height: 400px"><div class="mes_text"></div></div>`);
+                p.context.updateMessageBlock(id,p.chat[id]);
+                await p.emit('MESSAGE_RECEIVED',id,'normal');
+                return {id,calls:p.calls.length};
+            });
+            await showFloor(foldedEgg.id);await tripleTap();
+            await page.waitForFunction(id=>window.preview.chat[id].mes.includes('teacup, sunset'),foldedEgg.id);
+            const eggCard=imageCards(foldedEgg.id);
+            const eggMenu=eggCard.getByRole('button',{name:'生成插图',exact:true});
+            await eggMenu.waitFor();
+            assert.equal(await eggCard.evaluate(card=>card.closest('details')===null),true);
+            assert.equal(await eggCard.evaluate(card=>card.previousElementSibling?.matches('.fixture-meowfm')),true);
+            assert.equal(await page.locator('.fixture-meowfm').getAttribute('open'),null);
+            assert.equal(await page.evaluate(()=>window.preview.calls.length),foldedEgg.calls);
+            await eggMenu.click();
+            await page.waitForFunction(n=>window.preview.calls.length===n+1,foldedEgg.calls);
             assert.equal(await page.evaluate(()=>{const last=window.preview.calls.at(-1);return last.width??last.parameters.width;}),noMarker.eggWidth);
             await page.locator('#miao-nai-menu').click();
             await nav.getByRole('button',{name:'资源',exact:true}).click();

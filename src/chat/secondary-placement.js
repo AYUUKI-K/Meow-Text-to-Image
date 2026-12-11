@@ -118,7 +118,9 @@ export function drawingResponse(text, capture, options) {
       errors.push('有一张图的 tag 不完整或包含额外标记。');
     } else {
       const quote = draw.getAttribute('quote');
-      const egg = draw.getAttribute('egg') === 'true';
+      const eggFlag = draw.getAttribute('egg');
+      const egg = eggFlag?.trim().toLowerCase() === 'true' ||
+        (eggFlag === null && /^\/?MEOW_?FM$/.test(rawAnchor ?? ''));
       if (egg && !options?.egg) continue;
       const frame = frameId(draw.getAttribute('frame')) ?? frameId(marker?.[1]);
       const drawing = {anchor, prompt, tag: wrappedDrawing(capture,prompt,frame), ...(frame?{frame}:{})};
