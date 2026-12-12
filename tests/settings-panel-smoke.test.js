@@ -40,6 +40,20 @@ test('actual extension startup, navigation, resource updates, source rollback an
  assert.equal(await page.evaluate(()=>window.preview.calls.length),0);
  await nav.getByRole('button',{name:'生成',exact:true}).click();
  assert.equal(await page.getByRole('button',{name:'测试生图',exact:true}).count(),1);
+ const remember=page.getByRole('checkbox',{name:'记住 Key',exact:true});
+ await page.getByLabel('API Key',{exact:true}).fill('fixture-local-key');
+ await page.getByRole('button',{name:'保存密钥',exact:true}).click();
+ await page.getByText('Key 已就绪',{exact:true}).waitFor();
+ const persistent=()=>page.evaluate(async()=>{
+  const {createKeyVault}=await import('/scripts/extensions/third-party/test/src/novelai/direct-key.js');
+  return (await createKeyVault('miao-preview-user').status()).persistent;
+ });
+ await remember.check();
+ await page.waitForFunction(()=>window.preview.settings.rememberDirectKey===true,null,{timeout:2500});
+ assert.equal(await persistent(),true);
+ await remember.uncheck();
+ await page.waitForFunction(()=>window.preview.settings.rememberDirectKey===false,null,{timeout:2500});
+ assert.equal(await persistent(),false);
  assert.deepEqual(await page.getByRole('combobox',{name:'生成模式',exact:true}).locator('option').allTextContents(),
   ['手动生图','回复后自动生图','流式生图']);
  await page.addStyleTag({content:'input[type=checkbox]:checked::before{content:"✓"} input[type=checkbox]:checked::after{content:"✓"}'});
@@ -198,8 +212,14 @@ test('external preset output generates from its chat cards through a custom Nove
    await page.getByRole('combobox',{name:'生图 URL 处理',exact:true}).selectOption('exact');
    await page.getByRole('combobox',{name:'Vibe 在线编码地址',exact:true}).selectOption('disabled');
    await page.locator('input[type=password]').fill('fixture-key-not-real');
+   await page.getByRole('checkbox',{name:'记住 Key',exact:true}).check();
    await page.getByRole('button',{name:'保存自定义连接',exact:true}).click();
    await page.waitForFunction(()=>!!window.preview.settings.customKeyHash);
+   assert.equal(await page.evaluate(async()=>{
+    const {createKeyVault}=await import('/scripts/extensions/third-party/test/src/novelai/direct-key.js');
+    const vault=createKeyVault(JSON.stringify(['miao-preview-user','custom-novelai']));
+    return (await vault.status()).persistent;
+   }),true);
    await page.getByRole('button',{name:'关闭设置',exact:true}).click();
 
    await page.evaluate(async()=>{

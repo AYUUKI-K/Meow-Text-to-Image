@@ -38,7 +38,7 @@ export function createGripSVG(doc = document) {
 
 export function createPanelHelpers(onError) {
     let fieldId = 0;
-    const safe = fn => async () => { try { await fn(); } catch (e) { onError(e); } };
+    const safe = fn => async (...args) => { try { await fn(...args); } catch (e) { onError(e); } };
     const section = (parent, title) => {
         const box = el('section', undefined, 'miao-section');
         box.append(el('h3', title));

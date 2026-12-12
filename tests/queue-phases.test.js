@@ -42,6 +42,27 @@ test('generation and send budgets shrink to actual max hold even near its bounda
  let now=0;const q=new LeaseQueue({now:()=>now,maxHoldMs:21000}),a=who('A'),lease=q.join(a);now=19000;
  const state=begin(q,a,lease);assert.equal(state.generation_remaining_ms,2000);assert.equal(state.hard_remaining_ms,2000);assert.equal(state.send_window_ms,2000);
 });
+test('stale floors leave long cloud waits promptly without another poll or image request',async()=>{
+ for(const retry of [false,true]){
+  let now=0;
+  const paths=[];
+  await assert.rejects(runWithQueue({
+   url:'https://fixture.invalid',keyHash:hash,now:()=>now,canContinue:()=>now<500,
+   sleep:async ms=>{now+=ms;},
+   requestJSON:async url=>{
+    const path=new URL(url).pathname;
+    paths.push(path);
+    if(path==='/ping')return {ready:true,capabilities:queueCapabilities};
+    if(path==='/leave-queue')return {released:true};
+    if(retry)throw Object.assign(Error('busy'),{status:503,retryAfterMs:60000});
+    return {your_turn:false,position:10};
+   },
+   generate:()=>assert.fail('stale message'),
+  }),/原消息已变化/);
+  assert.deepEqual(paths,['/ping','/join-queue','/leave-queue']);
+  assert.ok(now<=1000);
+ }
+});
 test('client rejects old Worker before joining; no fallback POST or generation',async()=>{
  let sent=0;const paths=[];
  await assert.rejects(runWithQueue({url:'https://fixture.invalid',keyHash:hash,requestJSON:async url=>{paths.push(new URL(url).pathname);return {ready:true,version:'99'};},generate:async()=>{sent++;}}),/先更新 Worker/);

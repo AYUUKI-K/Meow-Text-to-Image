@@ -1,4 +1,4 @@
-import { drawingCaptionStart, latestImageMessage, maskReasoning, parseBodyBlocks } from '../core/core.js';
+import { assistantMessage, drawingCaptionStart, latestImageMessage, maskReasoning, parseBodyBlocks, userMessage } from '../core/core.js';
 import { eggDialogueLanguage } from '../profiles/profile-selection.js';
 import { drawingNsfwRules, drawingOptions, drawingSpecialization, limitDrawingCount } from '../prompts/drawing-options.js';
 import { activeSecondaryPreset, listedSecondaryMacros, readSecondaryLibrary } from '../prompts/secondary-presets.js';
@@ -8,7 +8,7 @@ import { planSecondaryUpdate, saveSecondaryUpdate } from './secondary-applicatio
 import { parseGenerationBody } from '../profiles/easter-egg-selection.js';
 import { expandRoleTags, numberedReply, roleList } from './secondary-placement.js';
 import { prepareSecondaryChat, readSecondaryTags, secondaryProfiles } from './secondary-tags.js';
-import { assistantMessage, isPendingSwipe, replyProcessor } from './visible-message.js';
+import { isPendingSwipe, replyProcessor } from './visible-message.js';
 
 const secondaryTagTimeoutMs=5*60*1000;
 
@@ -131,7 +131,7 @@ export function createSecondaryGeneration({
                 const requests=rows.map(({item,depth})=>({
                     // Suppress private reasoning even if a user's rule removes its markup.
                     rawString:maskReasoning(item.mes,format),
-                    placement:item.is_user?regex_placement.USER_INPUT:regex_placement.AI_OUTPUT,
+                    placement:userMessage(item)?regex_placement.USER_INPUT:regex_placement.AI_OUTPUT,
                     params:{isPrompt:true,depth},
                 }));
                 try{
@@ -378,7 +378,7 @@ export function createSecondaryGeneration({
             }
             const matchingProcessor=replyProcessor(host,host.chat.length-1);
             const text=message?.mes?.trim();
-            const awaitingBody=session.ended&&(!message||(message.role!=='tool'&&(!text||text==='...'||isPendingSwipe(message))));
+            const awaitingBody=session.ended&&(!text||text==='...'||isPendingSwipe(message));
             if(awaitingBody||matchingProcessor?.isFinished===false||session.streaming&&!session.finalReply&&!(session.ended&&matchingProcessor?.isFinished===true)){
                 if(session.ended||session.finalReply){
                     session.waitSince??=Date.now();
@@ -393,7 +393,7 @@ export function createSecondaryGeneration({
                 }
                 return;
             }
-            if(!message||message.role==='tool'||!text||text==='...'||isPendingSwipe(message))return;
+            if(!message||!text||text==='...'||isPendingSwipe(message))return;
             if(session.finalReply&&session.finalReply!==message &&
                 (session.finalIndex!==host.chat.length-1 || session.finalSwipe!==(message.swipe_id??0) || session.finalReply.mes!==message.mes))return;
             if(!isNewSecondaryReply(session,message))return;
@@ -408,7 +408,7 @@ export function createSecondaryGeneration({
     function receiveSecondaryReply(event,messageId,type){
         const host=ctx(),index=Number(messageId);
         const message=host.chat[index];
-        if(!message||message!==latestImageMessage(host.chat)||message.role==='tool'||isPendingSwipe(message))return;
+        if(!message||message!==latestImageMessage(host.chat)||isPendingSwipe(message))return;
         const stopped=stoppedSecondaryStream(host,index);
         if(['first_message','quiet','impersonate'].includes(type)||stopped){
             knownSecondaryFloors.add(message);

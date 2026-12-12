@@ -27,7 +27,9 @@ export function paragraphsOf(body) {
   function add(until) {
     const chunk = body.slice(from, until).trimEnd();
     const text = chunk.trimStart();
-    if (text) paragraphs.push({id: 'P' + String(paragraphs.length + 1).padStart(2, '0'), text, end: from + chunk.length});
+    if (text && !/^(?:<\/?[a-z][^<>]*>\s*)+$/i.test(text)) {
+      paragraphs.push({id: 'P' + String(paragraphs.length + 1).padStart(2, '0'), text, end: from + chunk.length});
+    }
   }
   // Handle both hard-broken chat prose and paragraphs already wrapped in HTML.
   for (const separator of body.matchAll(/(<p(?:\s[^<>]*?)?>[\s\S]*?<\/p\s*>)|\r?\n/gi)) {
@@ -134,11 +136,13 @@ export function drawingResponse(text, capture, options) {
       errors.push('有一张图的 tag 不完整或包含额外标记。');
     } else {
       const quote = draw.getAttribute('quote');
-      const eggFlag = draw.getAttribute('egg');
+      const eggFlag = draw.getAttribute('egg')?.trim().toLowerCase();
       const namedAnchor = !number && xmlMarkerName(rawAnchor);
-      const egg = eggFlag?.trim().toLowerCase() === 'true' ||
-        (eggFlag === null && ((options?.eggOnly && !rawAnchor && root.children.length===1) || fields.has('egg_description') ||
-          (namedAnchor && namedAnchor === xmlMarkerName(options?.eggMarker || 'meowfm'))));
+      const description = fields.get('egg_description')?.textContent.trim();
+      const egg = eggFlag === 'true' || eggFlag === '1' || (!eggFlag && (
+        (options?.eggOnly && !rawAnchor && root.children.length === 1) ||
+        !!description || (namedAnchor && namedAnchor === xmlMarkerName(options?.eggMarker || 'meowfm'))
+      ));
       if (egg && !options?.egg) continue;
       const frame = frameId(draw.getAttribute('frame')) ?? frameId(marker?.[1]);
       const drawing = {anchor, prompt, tag: wrappedDrawing(capture,prompt,frame), ...(frame?{frame}:{})};
@@ -153,7 +157,6 @@ export function drawingResponse(text, capture, options) {
           drawing.tag = wrappedDrawing(capture,drawing.prompt,frame);
         }
         drawing.egg = true;
-        const description = fields.get('egg_description')?.textContent.trim();
         if (options.eggDescription && description) drawing.eggDescription = escapeDecoration(description);
       }
       drawings.push(drawing);
@@ -239,7 +242,14 @@ export function numberedReply(prose, rawVisible, marker) {
     return source.slice(0,limit).replace(/<\/?(?:content|message)>/gi,tag=>' '.repeat(tag.length));
   };
   const outgoing = paragraphsOf(storyPart(prose,filteredEgg));
-  const original = paragraphsOf(storyPart(rawVisible,egg));
+  const rawStory = storyPart(rawVisible,egg);
+  // The outgoing regex may remove the wrapper but leave following summaries visible.
+  // Keep that material as context without offering paragraph IDs inside it.
+  let storyEnd;
+  for (const close of rawVisible.slice(0,rawStory.length).matchAll(/<\/(?:content|message)\s*>/gi)) {
+    storyEnd = close.index;
+  }
+  const original = paragraphsOf(rawStory.slice(0,storyEnd));
   const byText = new Map();
   const frequencies = new Map();
   for (const {text, end} of original) {

@@ -543,9 +543,10 @@ test('manual secondary gestures extract the visible floor and only the image but
             await page.getByRole('textbox',{name:'副API 地址',exact:true}).fill('https://draw-fixture.invalid/v1');
             await page.getByRole('textbox',{name:'副API 模型',exact:true}).fill('fixture');
             await page.getByLabel('副API Key',{exact:true}).fill('fixture-key');
+            await page.getByRole('textbox',{name:'起始标签',exact:true}).fill('START-FIG');
             await page.getByRole('button',{name:'保存副API',exact:true}).click();
             await page.waitForFunction(()=>Boolean(window.preview.settings.secondaryTagAPI));
-            await page.getByRole('textbox',{name:'起始标签',exact:true}).fill('START-FIG');
+            assert.equal(await page.getByRole('textbox',{name:'起始标签',exact:true}).inputValue(),'START-FIG');
             await page.getByRole('textbox',{name:'结束标签',exact:true}).fill('END-FIG');
             await page.getByRole('button',{name:'保存捕捉标签',exact:true}).click();
             const characters=page.getByRole('textbox',{name:'角色名',exact:true});
@@ -665,6 +666,12 @@ test('manual secondary gestures extract the visible floor and only the image but
             });
             assert.equal(repairedTitle.title,'✦·雨 & 灯·(>_<)·✦');
             assert.equal(repairedTitle.prompt,'umbrella');
+            const eggFlags=await page.evaluate(async()=>{
+                const {drawingResponse}=await import('/scripts/extensions/third-party/test/src/chat/secondary-placement.js');
+                const xml='<drawings><draw after="P01"><tags>tea</tags><egg_description> </egg_description></draw><draw egg="1"><tags>cake</tags></draw></drawings>';
+                return drawingResponse(xml,{start:'image###',end:'###'},{egg:true}).drawings.map(drawing=>!!drawing.egg);
+            });
+            assert.deepEqual(eggFlags,[false,true]);
             const disabled=await page.evaluate(async()=>{
                 const {drawingResponse}=await import('/scripts/extensions/third-party/test/src/chat/secondary-placement.js');
                 return drawingResponse('<drawings><draw after="P01" egg="true"><title>标题</title><tags>START-FIG cat END-FIG</tags><egg_description>解析</egg_description></draw></drawings>',

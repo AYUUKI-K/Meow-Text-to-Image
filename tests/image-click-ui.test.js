@@ -100,6 +100,16 @@ test('chat images show tools first, enlarge on a later single click, and preserv
      });
      assert.equal(successes,savedBefore);
      assert.equal(versions,3,'keep the generated image available when chat persistence fails');
+     const savedVersion=()=>page.evaluate(()=>{
+      const message=window.preview.chat[0],slot='body:0:scene';
+      return [message.miao_nai_image_swipes[0][slot],message.extra.miao_nai_image['0:'+slot],
+       message.swipe_info[0].extra.miao_nai_image['0:'+slot]];
+     });
+     const previous=await savedVersion();
+     if(!await tools.isVisible())await image.press('Enter');
+     await tools.getByRole('button',{name:'上一张',exact:true}).click();
+     await page.waitForFunction(()=>window.miaoTestToasts.some(t=>t.type==='error'&&t.message==='保存聊天失败'));
+     assert.deepEqual(await savedVersion(),previous,'failed navigation restores both selection and image metadata in all mirrors');
     }
     await page.locator('#report').tap();
    }

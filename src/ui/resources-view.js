@@ -301,7 +301,7 @@ export function createResourcesView({
                     await refreshKeyStatus();
                 });
             };
-            action(actions,'保存副API',async()=>{await commitRules();await saveAPI();render();},true);
+            action(actions,'保存副API',async()=>{await commitRules();await saveAPI();},true);
             const roles=section(body,'当前存档的角色 tag');
             let roleSnapshot;
             refreshRoleScope=(snapshot=readRoleBindings())=>{

@@ -2,7 +2,7 @@ import {archiveImageURL,imageArchiveLocation} from '../images/image-archives.js'
 import {imageVersions,selectImageVersion} from '../images/image-history.js';
 import {favoritesEnabled} from '../prompts/prompt-favorites.js';
 import {profileVibeEnabled} from '../vibe/vibe.js';
-import {blockSlot,promptIdentity,writeSwipeImage} from './swipe-history.js';
+import {blockSlot,promptIdentity,readSwipeImage,writeSwipeImage} from './swipe-history.js';
 import {bindButtonPress} from '../ui/button-press.js';
 import {interfaceIcon} from '../ui/interface-icons.js';
 import {bindImageGesture} from '../ui/interactions.js';
@@ -133,19 +133,30 @@ export function createChatImageCards({
                     if(!currentBlock)return;
                     const currentKey=identity(currentMessage,currentBlock),live=state(currentMessage,currentKey);
                     if(!live)return;
-                    const previousSelected=live.selected;
-                    if(!selectImageVersion(live,offset))return;
+                    const nextRecord={...live};
+                    if(!selectImageVersion(nextRecord,offset))return;
                     const slot=blockSlot(currentBlock);
-                    writeSwipeImage(currentMessage,cardSwipe,slot,live);
+                    writeSwipeImage(currentMessage,cardSwipe,slot,nextRecord);
                     const replacement=makeCard(currentMessage,currentBlock,{eager:true});replacement.querySelector('.miao-image-tools').hidden=false;
+                    const navigationButtons=replacement.querySelectorAll('.miao-version-nav button');
+                    for(const control of navigationButtons)control.disabled=true;
                     card._cancelGesture?.();card.replaceWith(replacement);
                     try{
                         if(await saveChat()===false)throw Error('保存聊天失败');
                     }catch(error){
-                        live.selected=previousSelected;
-                        writeSwipeImage(currentMessage,cardSwipe,slot,live);
-                        if(replacement.isConnected){const restored=makeCard(currentMessage,currentBlock,{eager:true});replacement._cancelGesture?.();replacement.replaceWith(restored);}
+                        // A reroll or edit may have committed a newer record while the save was pending.
+                        if(readSwipeImage(currentMessage,cardSwipe,slot)===nextRecord){
+                            writeSwipeImage(currentMessage,cardSwipe,slot,live);
+                            if(replacement.isConnected&&currentChat()===cardChat&&(currentMessage.swipe_id??0)===cardSwipe){
+                                const restored=makeCard(currentMessage,currentBlock,{eager:true});
+                                restored.querySelector('.miao-image-tools').hidden=false;
+                                replacement._cancelGesture?.();
+                                replacement.replaceWith(restored);
+                            }
+                        }
                         notices.error(String(error?.message||error),'切换图片版本失败',{escapeHtml:true});
+                    }finally{
+                        for(const control of navigationButtons)control.disabled=false;
                     }
                 };
                 const prev=button('‹',()=>switchTo(-1),navigation);prev.setAttribute('aria-label','上一张');prev.title='上一张';

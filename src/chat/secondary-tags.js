@@ -1,3 +1,5 @@
+import {userMessage} from '../core/core.js';
+
 const STORE = 'miao_nai_image_secondary_tags';
 
 export function readSecondaryTags(message, swipe) {
@@ -59,10 +61,10 @@ export function secondaryProfiles(host, message, {includePersona, includeCharact
 
 export async function prepareSecondaryChat(chat, message, {includeContext, includeUser, applyRegex, clean}) {
     const at = chat.indexOf(message);
-    const earlier = (at < 0 ? [] : chat.slice(0, at)).filter(item => !item.is_system && item.role !== 'tool');
+    const earlier = (at < 0 ? [] : chat.slice(0, at)).filter(item => !item.is_system && !['system','tool'].includes(item.role));
     const depthOf = new Map(earlier.map((item, index) => [item, earlier.length - index]));
     const history = includeContext ? earlier.slice(-12) : [];
-    const lastUser = includeUser ? earlier.findLast(item => item.is_user) : undefined;
+    const lastUser = includeUser ? earlier.findLast(userMessage) : undefined;
     const selected = [...new Set([...history, ...(lastUser ? [lastUser] : []), message])];
     const regexed = await applyRegex(selected.map(item => ({item, depth: depthOf.get(item) ?? 0})));
     if (!Array.isArray(regexed) || regexed.length !== selected.length || regexed.some(text => typeof text !== 'string')) {
@@ -74,7 +76,7 @@ export async function prepareSecondaryChat(chat, message, {includeContext, inclu
         values: {
             上下文: () => history.map(item => {
                 const content = text.get(item);
-                return content ? (item.is_user ? '用户：' : '角色：') + content : '';
+                return content ? (userMessage(item) ? '用户：' : '角色：') + content : '';
             }).filter(Boolean).join('\n\n').slice(-12000),
             用户需求: () => (text.get(lastUser) ?? '').slice(-12000),
         },

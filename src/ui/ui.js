@@ -143,7 +143,20 @@ export function createSettingsPanel({
             updateEndpointPreview();
         }
         const rememberSetting=custom?'rememberCustomKey':'rememberDirectKey';
-        const {input:rememberCheck}=switchRow(connection,'记住 Key',settings[rememberSetting],safe(async checked=>{try{await setRememberDirectKey(checked);}finally{rememberCheck.checked=!!settings[rememberSetting];await updateKeyState();}}));
+        let pendingRemember;
+        const {input:rememberCheck}=switchRow(connection,'记住 Key',settings[rememberSetting],safe(async checked=>{
+            rememberCheck.disabled=true;
+            try{
+                pendingRemember=setRememberDirectKey(checked);
+                await pendingRemember;
+            }
+            finally{
+                pendingRemember=undefined;
+                rememberCheck.checked=!!settings[rememberSetting];
+                rememberCheck.disabled=false;
+                await updateKeyState();
+            }
+        }));
         const keyState=node('p','检查中…','miao-muted');keyState.setAttribute('role','status');connection.append(keyState);
         const mask='••••••••••••';let directReady=false,keyRevision=0;
         key.addEventListener('focus',()=>{if(key.value===mask)key.value='';});
@@ -158,6 +171,7 @@ export function createSettingsPanel({
         safe(updateKeyState)();root.onKeyChanged=safe(updateKeyState);
         const saveConnection=async(notify=true)=>{
             try{
+                if(pendingRemember)await pendingRemember;
                 const input=key.value===mask?'':key.value.trim();
                 if(custom)await saveCustomConnection({input,generationURL:generationURL.value,encodeURL:encodeURL.value,generationURLMode:generationURLMode.value,encodeURLMode:encodeURLMode.value,confirmCrossOrigin:confirmCustomVibeOrigin},{notify});
                 else await saveKey(input,{notify});
@@ -171,6 +185,7 @@ export function createSettingsPanel({
         connection.append(node('p','测试可能消耗额度。','miao-muted'));
         action(actions,'清除 Key',async()=>{
             const previous=key.value;
+            if(pendingRemember)await pendingRemember;
             await clearDirectKey();
             if(key.value===previous)key.value='';
             await updateKeyState();

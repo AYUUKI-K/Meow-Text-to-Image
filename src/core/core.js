@@ -23,13 +23,19 @@ export function imageURL(folder,name) {
     if(!imageDay(name))throw new Error('不是可管理的生成图片');
     return `/user/images/${encodeURIComponent(folder)}/${encodeURIComponent(name)}`;
 }
+export function userMessage(message) {
+    return !!message && (message.is_user || message.role === 'user');
+}
+export function assistantMessage(message) {
+    return !!message && !userMessage(message) && !message.is_system && !['system','tool'].includes(message.role);
+}
 // The last floor must itself be an assistant reply. Never fall back to older tags.
 export function latestImageMessage(chat) {
     const message = chat.at(-1);
-    return message && !message.is_user && !message.is_system ? message : null;
+    return assistantMessage(message) ? message : null;
 }
 export function canAutoGenerate(chat, message, mode, streaming = false) {
-    return latestImageMessage(chat) === message && (mode === 'stream' || (mode === 'auto' && !streaming));
+    return !!message && latestImageMessage(chat) === message && (mode === 'stream' || (mode === 'auto' && !streaming));
 }
 export function validateFolder(value) {
     if(typeof value!=='string'||!value.trim()||value.length>64||!/^[\p{L}\p{N}_ -]+$/u.test(value))throw new Error('目录名可用中英文、数字、空格、短横线和下划线，最多 64 字；不支持绝对路径');

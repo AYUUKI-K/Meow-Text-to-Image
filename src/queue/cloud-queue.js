@@ -63,6 +63,18 @@ export async function runWithQueue({
     };
 
     let finished = false;
+    // Keep poll traffic unchanged, but let a stale floor leave during a long wait.
+    async function waitForQueue(ms) {
+        if (!twoPhase || ms <= 0) return sleep(ms);
+        const started = now();
+        let waited = 0;
+        while (waited < ms) {
+            if (!canContinue()) throw Error('原消息已变化，已退出待生成队列');
+            const step = Math.min(ms - waited, 1000);
+            await sleep(step);
+            waited = Math.max(waited + step, now() - started);
+        }
+    }
     const call = async (path, extra = {}) => {
         const cleanup = ['/complete', '/leave-queue', '/finish'].includes(path);
         const retries = retryDelays.length;
@@ -87,7 +99,9 @@ export async function runWithQueue({
                 if (!cleanup) onStatus(`队列连接重试 · ${attempt + 1}/${retries}`);
                 const baseDelay = cleanup ? Math.min(retryDelays[attempt], 1000) : retryDelays[attempt];
                 const retryAfter = Math.min(error.retryAfterMs || 0, cleanup ? 5000 : 120000);
-                await sleep(Math.max(baseDelay, retryAfter));
+                const delay = Math.max(baseDelay, retryAfter);
+                if (cleanup) await sleep(delay);
+                else await waitForQueue(delay);
             }
         }
     };
@@ -123,6 +137,7 @@ export async function runWithQueue({
 
     try {
         if (twoPhase) {
+            if (!canContinue()) throw Error('原消息已变化，已退出待生成队列');
             const service = await requestJSON(url + '/ping', {}, { fetchImpl, timeoutMs: 15000 });
             if (service.maintenance === true) {
                 throw stageError('queue', Error('队列维护中，暂不接受新任务；未发送新的生图请求'));
@@ -164,7 +179,7 @@ export async function runWithQueue({
                 const waitLabel = elapsed < 60 ? `${elapsed}秒` : `${Math.floor(elapsed / 60)}分${elapsed % 60}秒`;
                 onStatus(`云端排队 · 前面 ${state.position} 张 · 本任务已等 ${waitLabel}`);
             }
-            await sleep(pollMs ?? queuePollMs(state.position, state.status === 'cooldown' ? state.cooldown_remaining_ms : 0));
+            await waitForQueue(pollMs ?? queuePollMs(state.position, state.status === 'cooldown' ? state.cooldown_remaining_ms : 0));
             try {
                 stateCheckedAt = now();
                 state = await call('/my-turn');
@@ -354,7 +369,7 @@ export async function runWithQueue({
                         }
                         retryDeadline = Math.min(retryDeadline, checkedAt + current.hard_remaining_ms);
                         if (current.retry_remaining_ms > 0) {
-                            await sleep(current.retry_remaining_ms);
+                            await waitForQueue(current.retry_remaining_ms);
                         }
                         if (!canContinue() || now() >= retryDeadline) {
                             throw stageError('queue', Error('重试许可已过期，未发送新的生图请求'));

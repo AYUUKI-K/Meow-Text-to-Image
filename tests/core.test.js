@@ -13,6 +13,15 @@ test('only #5 is eligible when #3 and #5 both contain tags',()=>{
  chat.push({is_user:true,mes:'next'});assert.equal(latestImageMessage(chat),null);
  assert.equal(canAutoGenerate(chat,chat[5],'auto'),false);
 });
+test('role-only user, tool and system messages cannot trigger image generation',()=>{
+ for(const role of ['user','tool','system']){
+  const message={role,mes:'image###example###'};
+  const chat=[{role:'assistant'},message];
+  assert.equal(latestImageMessage(chat),null);
+  assert.equal(canAutoGenerate(chat,message,'stream'),false);
+  assert.equal(canAutoGenerate(chat,null,'auto'),false);
+ }
+});
 test('new latest floor disqualifies a queued automatic task',()=>{
  const previous={mes:'image###old###'},chat=[previous];
  assert.equal(canAutoGenerate(chat,previous,'auto'),true);

@@ -341,7 +341,7 @@ function startGeneration(message,block,{automatic=false,egg=false,requiresFinalE
         const data=await submitImage(request,task,{
             canContinue:()=>{
                 const target=taskTarget(task);
-                return !!target&&(!automatic||canAutoGenerate(ctx().chat,target.message,settings.mode,streamActive));
+                return !!target&&(!automatic||settings.enabled&&canAutoGenerate(ctx().chat,target.message,settings.mode,streamActive));
             },
             onStatus:status=>{task.status=status;renderAll();},
         });

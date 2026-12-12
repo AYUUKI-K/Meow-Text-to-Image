@@ -1,6 +1,4 @@
-export function assistantMessage(message) {
-    return !!message && !message.is_user && !message.is_system && !['user','system','tool'].includes(message.role);
-}
+import {assistantMessage} from '../core/core.js';
 
 export function replyProcessor(host, messageId) {
     const processor=host.streamingProcessor;

@@ -79,7 +79,7 @@ export function secondaryBody(text, mainPattern, format) {
         cursor = block.start + block.raw.length;
     }
     parts.push(visible.slice(cursor));
-    return parts.join('\n').replace(/<\/?(?:content|message)>/gi, '').trim();
+    return parts.join('\n').replace(/<\/?(?:content|message)>/gi, '\n').trim();
 }
 
 export function extractSecondaryTags(content, limit, pattern = secondaryPattern) {

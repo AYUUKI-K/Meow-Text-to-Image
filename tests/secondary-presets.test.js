@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {activeSecondaryPreset, addSecondaryPreset, listedSecondaryMacros, readSecondaryLibrary, readSecondaryPreset, secondaryPresetFile, secondaryPresets} from '../src/prompts/secondary-presets.js';
 import {buildSecondaryMessages, requestSecondaryModels, requestSecondaryTags} from '../src/prompts/secondary-tags.js';
 import {insertDrawingTags, numberedReply, roleList, expandRoleTags} from '../src/chat/secondary-placement.js';
-import {secondaryProfiles} from '../src/chat/secondary-tags.js';
+import {prepareSecondaryChat,secondaryProfiles} from '../src/chat/secondary-tags.js';
 import {drawingOptions, withDrawingOptions, worldDrawingPolicy} from '../src/prompts/drawing-options.js';
 import {defaultPromptSettings} from '../src/prompts/prompt-settings.js';
 
@@ -67,6 +67,16 @@ test('the old placement import stays available while the current built-in preset
     }
 });
 
+test('secondary history recognizes role-only messages and excludes system and tool text',async()=>{
+    const chat=['system','user','tool','assistant'].map(role=>({role,mes:role}));
+    const {values}=await prepareSecondaryChat(chat,chat.at(-1),{
+        includeContext:true,includeUser:true,clean:value=>value,
+        applyRegex:rows=>rows.map(row=>row.item.mes),
+    });
+    assert.equal(values.上下文(),'用户：user');
+    assert.equal(values.用户需求(),'user');
+});
+
 test('paragraph IDs are suffixes, map through regex changes, and write only wrapped tags', ()=>{
     const original='甲段。\r\n\r\n旧描述。\r\n\r\n最后一段。';
     const {text,anchors}=numberedReply('甲段。\n\n新描述。\n\n最后一段。',original);
@@ -93,6 +103,15 @@ test('normal figures stay in distinct prose paragraphs and the bonus reuses the 
     assert.equal(result.unplaced,2);
     assert.deepEqual(result.unplacedDrawings,[drawings[3]]);
     assert.equal(insertDrawingTags('单段。',[{id:'P01',end:3}],drawings.slice(-1)).starts.size,0);
+});
+
+test('ordinary drawings stay in the story when a short scene precedes the default bonus anchor',()=>{
+    const raw='<content>天亮了。</content>\n<content>\n<span>\n起风了。\n</span>\n</content>\n<snow>\n小剧场。\n</snow>\n<meow_FM>记录</meow_FM>\n<details>尾注</details>';
+    const {text,anchors}=numberedReply(raw.replace(/<\/?content>/g,''),raw,'/meow_FM');
+    assert.deepEqual(anchors.paragraphs.map(p=>p.text),['天亮了。','起风了。']);
+    assert.match(text,/小剧场。/);
+    const placed=insertDrawingTags(raw,anchors.paragraphs,[{anchor:'P02',tag:'[A]'},{egg:true,tag:'[B]'}],anchors.egg);
+    assert.match(placed.text,/起风了。\s+\[A\][\s\S]*<\/meow_FM>\s+\[B\]\s+<details>/);
 });
 
 test('configured XML places the bonus after the named section while later notes remain unnumbered',()=>{
