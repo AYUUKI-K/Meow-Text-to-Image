@@ -127,6 +127,12 @@ test('resource upgrade preserves persona/options; TT retention protects examples
   const clean=mobile.getByRole('button',{name:'清理 3 天外',exact:true});await clean.click();await mobile.locator('.miao-confirmation-layer').waitFor();assert.ok((await mobile.locator('.miao-confirmation-message').textContent()).includes('删除 2 张图片'));
   await mobile.locator('[data-action=cancel]').click();await mobile.locator('.miao-confirmation-layer').waitFor({state:'detached'});assert.equal(await mobile.evaluate(()=>window.preview.files.length),8);
   await clean.click();await mobile.locator('.miao-confirmation-layer').waitFor();
+  await mobile.evaluate(()=>{window.preview.userHandle='another-fixture-user';});
+  await mobile.locator('[data-action=confirm]').click();
+  await mobile.waitForFunction(()=>window.miaoTestToasts.some(t=>t.type==='error'&&t.message.includes('酒馆用户已切换')));
+  assert.equal(await mobile.evaluate(()=>window.preview.files.length),8,'do not delete after switching accounts');
+  await mobile.evaluate(()=>{delete window.preview.userHandle;});
+  await clean.click();await mobile.locator('.miao-confirmation-layer').waitFor();
   // A new favorite added while confirmation is open must also be protected.
   await mobile.evaluate(name=>window.preview.settings.promptFavorites[0].images.push('/user/images/miao-nai/'+name),original.eight);
   await mobile.locator('[data-action=confirm]').click();await mobile.waitForFunction(name=>!window.preview.files.includes(name),original.four);

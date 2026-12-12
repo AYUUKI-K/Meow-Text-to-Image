@@ -2,30 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync,mkdtempSync,cpSync,rmSync} from 'node:fs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {resolve,relative,dirname,join,posix} from 'node:path';
+import {resolve,relative,dirname,join,posix,sep} from 'node:path';
 import {tmpdir} from 'node:os';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const files=directory=>readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?files(join(directory,entry.name)):[join(directory,entry.name)]);
-const imports=text=>[...text.matchAll(/\b(?:from\s*|import\s*\(\s*)(['"])([^'"\n]+)\1/g)].map(match=>match[2]);
+const imports=text=>[...text.matchAll(/\b(?:from\s*|import\s*(?:\(\s*)?)(['"])([^'"\n]+)\1/g)].map(match=>match[2]);
+const localPath=file=>relative(root,file).split(sep).join('/');
 
 test('extension entry resolves every local module and keeps host imports at the host scripts directory',()=>{
     const allowedHost=new Set(['extensions.js','utils.js','secrets.js','user.js','popup.js','world-info.js','extensions/regex/engine.js','../script.js']);
     const visited=new Set();
+    const active=new Set();
     const walk=file=>{
+        assert.ok(!active.has(file),'circular dependency: '+[...active,file].map(localPath).join(' -> '));
         if(visited.has(file))return;visited.add(file);
+        active.add(file);
         for(const specifier of imports(readFileSync(file,'utf8'))){
             if(specifier.startsWith('/lib/'))continue;
             assert.ok(specifier.startsWith('.'),`unexpected browser dependency: ${specifier}`);
-            const target=resolve(dirname(file),specifier),local=relative(root,target);
+            const target=resolve(dirname(file),specifier),local=localPath(target);
             if(local.startsWith('..')){
                 // The extension is installed under /scripts/extensions/third-party/<name>/.
                 const browserURL=new URL(specifier,new URL(relative(root,file),'https://host.invalid/scripts/extensions/third-party/mewo/'));
                 assert.ok(allowedHost.has(posix.relative('/scripts',browserURL.pathname)),browserURL.pathname);
             }else{
-                assert.ok(existsSync(target),`missing ${local}`);walk(target);
+                assert.match(local,/^(?:src|shared)\//,'unexpected browser module: '+local);
+                assert.ok(existsSync(target),'missing '+local);walk(target);
             }
         }
+        active.delete(file);
     };
     walk(resolve(root,'index.js'));
     const sourceFiles=[...files(resolve(root,'src')),...files(resolve(root,'shared'))].filter(file=>file.endsWith('.js'));
@@ -38,6 +44,8 @@ test('settings version and bundled resources resolve from their original extensi
     const ui=readFileSync(uiURL,'utf8'),manifestPath=ui.match(/new URL\('([^']*manifest\.json)',import\.meta\.url\)/)?.[1];
     assert.ok(manifestPath);assert.equal(fileURLToPath(new URL(manifestPath,uiURL)),resolve(root,'manifest.json'));
     const manifest=JSON.parse(readFileSync(resolve(root,'manifest.json'),'utf8'));
+    assert.match(manifest.version,/^\d+\.\d+\.\d+$/);
+    assert.equal(manifest.css,'style.css?v='+manifest.version);
     assert.equal(manifest.js,'index.js');assert.ok(existsSync(resolve(root,manifest.css.split('?')[0])));
     const entry=readFileSync(resolve(root,'index.js'),'utf8');assert.match(entry,/const base=new URL\('\.',import\.meta\.url\)/);
     assert.ok(existsSync(resolve(root,'assets/resource-manifest.json')));
@@ -46,11 +54,14 @@ test('settings version and bundled resources resolve from their original extensi
 test('queue service and shared protocol stay independent of frontend modules',()=>{
     for(const folder of ['cloudflare','queue-service','shared'])for(const file of files(resolve(root,folder))){
         if(!/\.(mjs|js)$/.test(file))continue;
-        for(const specifier of imports(readFileSync(file,'utf8'))){
+        const source=readFileSync(file,'utf8');
+        if(folder==='shared')assert.doesNotMatch(source,/\b(?:document|window|SillyTavern|process|localStorage|sessionStorage)\s*(?:\.|\[)/);
+        for(const specifier of imports(source)){
             if(specifier.startsWith('.')){
                 const target=resolve(dirname(file),specifier);
                 assert.ok(existsSync(target),specifier);
-                assert.ok(!relative(root,target).startsWith('src/'),`${folder} imports frontend`);
+                const allowed=folder==='shared'?['shared']:folder==='queue-service'?['queue-service','shared']:['cloudflare','queue-service','shared'];
+                assert.ok(allowed.includes(localPath(target).split('/')[0]),localPath(file)+' imports '+localPath(target));
             }else assert.ok(folder!=='shared','shared protocol must have no platform dependencies');
         }
     }

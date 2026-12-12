@@ -4,6 +4,7 @@ import {bindButtonPress} from './button-press.js';
 import {disclosure} from './dom.js';
 import {showPagePopup} from './page-popup.js';
 import {buildSecondaryMessages,secondaryEnabled} from '../prompts/secondary-tags.js';
+import {secondaryModel} from '../prompts/secondary-api.js';
 import {drawingOptions,drawingOrientations} from '../prompts/drawing-options.js';
 import {activeSecondaryPreset,addSecondaryPreset,listedSecondaryMacros,readSecondaryLibrary,readSecondaryPreset,replySlot,secondaryPresets,SECONDARY_PRESET_FILE_LIMIT} from '../prompts/secondary-presets.js';
 
@@ -255,7 +256,10 @@ export function createResourcesView({
             const connection=draft?.values??saved??{};
             const url=field(api,'副API 地址',connection.url,()=>{},{wide:true});
             url.placeholder='https://example.com/v1/chat/completions';
-            const model=field(api,'副API 模型',connection.model,()=>{});
+            const model=field(api,'副API 模型',secondaryModel(connection.url,connection.model),()=>{});
+            const syncModel=()=>{model.value=secondaryModel(url.value,model.value);};
+            url.addEventListener('change',syncModel);
+            model.addEventListener('change',syncModel);
             const key=field(api,'副API Key',draft?.values.key??'',()=>{},{wide:true});
             key.autocomplete='off';key.autocapitalize='none';key.spellcheck=false;
             const remember=field(api,'副API Key 保存',connection.remember!==false?'device':'page',()=>{},{options:[['page','当前标签页'],['device','此设备']]});

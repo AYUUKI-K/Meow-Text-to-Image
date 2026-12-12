@@ -1,12 +1,11 @@
 import {delimiterPattern, drawingCaptionStart, maskReasoning, parseBodyBlocks} from '../core/core.js';
-import {validateEndpoint} from '../novelai/nai-connection.js';
+import {requestSecondaryText} from './secondary-api.js';
 import {replySlot} from './secondary-presets.js';
 import {createSecondaryMacroExpander} from './secondary-macros.js';
 import {captureMacroValues, captureTemplate, drawingResponse, resolveCapture} from '../chat/secondary-placement.js';
 import {framingGuide, wrappedDrawing} from '../core/drawing-size.js';
 import {drawingOutputRule} from './drawing-options.js';
 import {parseHeaderMacros} from '../resources/world-macros.js';
-import {hostFetch} from '../platform/host-fetch.js';
 import {parseStructuredScene} from '../novelai/character-prompts.js';
 import {splitImageText} from '../novelai/novelai-presets.js';
 
@@ -16,58 +15,6 @@ export const manualSecondaryGeneration = settings => secondaryEnabled(settings) 
 export const imageGenerationMode = settings => secondaryEnabled(settings) && settings.mode === 'stream' ? 'auto' : settings.mode;
 export const inlineSecondaryPreset = preset => preset?.entries?.some(entry =>
     entry.enabled && entry.content.includes('<drawings>') && entry.content.includes('after=')) ?? false;
-
-export function secondaryChatURL(value) {
-    const address = String(value ?? '').trim();
-    validateEndpoint(address, {label: '副API 地址'});
-    const url = new URL(address);
-    if (url.hash || url.search) throw Error('副API 地址请使用不带查询参数或片段的 API 地址');
-    const path = url.pathname.replace(/\/+$/, '');
-    url.pathname = !path ? '/v1/chat/completions' : path.endsWith('/v1') ? path + '/chat/completions' : path;
-    return url;
-}
-
-export function secondaryConnection(values) {
-    const url = secondaryChatURL(values.url);
-    const model = String(values.model ?? '').trim();
-    if (!model || model.length > 200) throw Error('请填写副API 模型名');
-    const maxTags = Number(values.maxTags ?? 3);
-    if (!Number.isInteger(maxTags) || maxTags < 1 || maxTags > 8) throw Error('每楼图片上限须为 1～8 张');
-    return {url: url.href, model, maxTags, remember: values.remember === true};
-}
-
-export async function requestSecondaryModels(chatURL, key, {fetchImpl = fetch} = {}) {
-    const url = secondaryChatURL(chatURL);
-    const suffix = '/chat/completions';
-    if (!url.pathname.endsWith(suffix)) throw Error('当前副API 路径无法推导模型列表地址，请手动填写模型名');
-    if (!key) throw Error('请先填写副API Key');
-    url.pathname = url.pathname.slice(0, -suffix.length) + '/models';
-    let result;
-    try {
-        result = await hostFetch(url.href, {
-            method: 'GET', headers: {Authorization: 'Bearer ' + key},
-            credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-        }, {
-            timeoutMs: 12000,
-            fetchImpl: async (address, options) => {
-                const response = await fetchImpl(address, options);
-                return {status: response.status, ok: response.ok, data: response.ok ? await response.json().catch(() => null) : null};
-            },
-        });
-    } catch { throw Error('副API 模型列表连接失败或超时，请检查地址、网络和跨域设置'); }
-    const {status, ok, data} = result;
-    if (status === 401 || status === 403) throw Error(`副API 拒绝读取模型列表（HTTP ${status}），请检查 Key 和权限`);
-    if (status === 404 || status === 405) throw Error(`副API 未提供模型列表（HTTP ${status}），可以手动填写模型名`);
-    if (!ok) throw Error(`获取副API 模型失败（HTTP ${status}）`);
-    if (!Array.isArray(data?.data)) throw Error('副API 返回的模型列表格式无法识别，可以手动填写模型名');
-    const models = new Set();
-    for (const item of data.data) {
-        const id = typeof item?.id === 'string' ? item.id.trim() : '';
-        if (id && id.length <= 200) models.add(id);
-    }
-    if (!models.size) throw Error('副API 没有返回可用的模型，请检查账号权限或手动填写模型名');
-    return [...models];
-}
 
 export function secondaryBody(text, mainPattern, format) {
     const visible = maskReasoning(text, format);
@@ -268,36 +215,20 @@ export function buildSecondaryMessages({maxTags, preset, output, roleText = '', 
 }
 
 export async function requestSecondaryTags(connection, key, body, {signal, fetchImpl = fetch, macros, roleTags, onPrepared} = {}) {
-    const {url, model, maxTags} = connection;
+    const {maxTags} = connection;
+    if (!Number.isSafeInteger(maxTags) || maxTags < 0) throw Error('正文出图张数无效');
     if (body.length > 60000) throw Error('正文超过副API 的单楼长度上限');
     const capture = connection.capture ?? {start: 'image###', end: '###'};
     const roleText=roleTags?[...roleTags].map(([name,tags])=>`${name} = ${tags}`).join('\n'):'';
+    let bodySlots = 0;
     const expand = createSecondaryMacroExpander({...macros, values: {...macros?.values,
-        ...(roleTags?{角色启用列表:()=>roleText}:{}), ...captureMacroValues(capture), 正文: () => body,
+        ...(roleTags?{角色启用列表:()=>roleText}:{}), ...captureMacroValues(capture), 正文: () => { bodySlots++; return body; },
         miao_image_specialization:()=>connection.output?.specialization??''}});
     const messages = buildSecondaryMessages({...connection,roleText}, body, expand);
-    if (messages.reduce((length, message) => length + message.content.length, 0) > 160000) throw Error('副API 展开后的请求内容过长');
-    onPrepared?.(messages);
-    let response, result;
-    try {
-        response = await fetchImpl(url, {
-            method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
-            headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
-            body: JSON.stringify({model, messages, stream: false}),
-        });
-    } catch {
-        if (signal?.aborted) throw signal.reason;
-        throw Error('副API 连接失败，请检查网络及服务端跨域设置');
+    if (bodySlots !== 1 || !body.trim() || !messages.some(message => message.content.includes(body))) {
+        throw Error('副API 预设须包含且仅包含一个有效的正文槽位');
     }
-    if (!response.ok) throw Error(`副API 请求失败（HTTP ${response.status}）`);
-    try { result = await response.json(); }
-    catch { throw Error('副API 未返回有效的 Chat Completions JSON'); }
-    const choice = result?.choices?.[0];
-    if (choice?.finish_reason === 'length') throw Error('副API 输出被截断，请检查模型输出长度限制');
-    const content = choice?.message?.content;
-    const text = Array.isArray(content) ? content.filter(part => part?.type === 'text').map(part => part.text).join('\n') : content;
-    if(typeof text!=='string'||!text.trim())throw Error('副API 未返回可见的绘图提示词');
-    if(text.length>100000)throw Error('副API 返回的绘图提示词过长');
+    const text = await requestSecondaryText(connection, key, messages, {signal, fetchImpl, onPrepared});
     if (inlineSecondaryPreset(connection.preset)) {
         const visible=maskReasoning(text);
         if(!visible.trim())throw Error('副API 未返回可见的绘图提示词');

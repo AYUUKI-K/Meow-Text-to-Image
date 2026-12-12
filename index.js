@@ -23,7 +23,8 @@ import {showImageBatchExport} from './src/ui/image-batch-export.js';
 import {summarizeError} from './src/platform/error-summary.js';
 import {promptFileData,promptBundleData,promptFilename,PROMPT_FILE_LIMIT,PROMPT_BUNDLE_LIMIT} from './src/prompts/prompt-files.js';
 import {editedTag} from './src/prompts/tag-edit.js';
-import {secondaryEnabled,manualSecondaryGeneration,secondaryConnection,secondaryChatURL,requestSecondaryModels,secondaryPattern} from './src/prompts/secondary-tags.js';
+import {secondaryEnabled,manualSecondaryGeneration,secondaryPattern} from './src/prompts/secondary-tags.js';
+import {secondaryConnection,secondaryChatURL,requestSecondaryModels} from './src/prompts/secondary-api.js';
 import {isPendingSwipe,replyProcessor,visibleAssistantMessage} from './src/chat/visible-message.js';
 import {readSecondaryLibrary,secondaryPresetFile} from './src/prompts/secondary-presets.js';
 import {readSecondaryTags,writeSecondaryTags,removeSecondarySwipe,secondaryBlocks} from './src/chat/secondary-tags.js';
@@ -119,7 +120,14 @@ let queue=Promise.resolve(),streamActive=false,renderTimer,streamScanTimer=null,
 let settingsPopup=null,autoSession=null,floatingDispose=()=>{};
 const save=()=>ctx().saveSettingsDebounced();
 const enqueue=run=>{const job=queue.then(run);queue=job.catch(()=>{});return job;};
-const persistSettings=()=>persistHostSettings({saveNow:async()=>{const host=await import('../../../../script.js');return host.saveSettings();},source:ctx().eventSource,event:ctx().eventTypes.SETTINGS_UPDATED});
+const persistSettings=()=>persistHostSettings({
+    saveNow:async()=>{
+        const host=await import('../../../../script.js');
+        assertCurrentUser();
+        return host.saveSettings();
+    },
+    source:ctx().eventSource,event:ctx().eventTypes.SETTINGS_UPDATED,
+});
 const saveImageChat=()=>inStage('chat-save',async()=>{
     if(await ctx().saveChat()===false)throw Error('酒馆未确认保存');
 });
@@ -131,8 +139,11 @@ const favorites=createFavorites({settings,persist:persistSettings});
 const imagePresentation=createImagePresentation({fetchImage:hostFetch});
 const bindImage=(image,url,options)=>imagePresentation.bind(image,url,options);
 const copyText=text=>typeof hostUtils.copyText==='function'?hostUtils.copyText(text):navigator.clipboard.writeText(text);
-function saveGeneratedImage(data,folder,name){
-    return inStage('image-save',()=>saveBase64AsFile(data,folder,name,'png'));
+async function saveGeneratedImage(data,folder,name){
+    assertCurrentUser();
+    const url=await inStage('image-save',()=>saveBase64AsFile(data,folder,name,'png'));
+    assertCurrentUser();
+    return url;
 }
 
 const resourceUpdater=createResourceUpdater({settings,localBase:base,save,onChange:()=>{eggMarkerCache.invalidate();settingsHost?.dispatchEvent(new Event('miao-resources-changed'));},onAvailable:({latest})=>notices.info(`${latest.worldName} 可更新，点此查看`,'喵喵文生图',{escapeHtml:true,timeOut:10000,onclick:()=>openSettings('resources')})});
@@ -385,7 +396,6 @@ async function saveSecondarySettings(source,values,library){
         assertCurrentUser();
         if(values){
             const next=secondaryConnection(values),vault=secondaryVault(next.url);
-            delete next.maxTags;
             const previousKey=await vault.get(),input=values.key.trim(),key=input||previousKey;
             if(!key)throw Error('请填写此副API 地址的 Key');
             const {persistent}=await vault.status();
@@ -524,9 +534,13 @@ async function generateFavorite(item,profileId){
     });
 }
 async function imageAPI(endpoint,body){
-    return checkedFetch(endpoint==='delete'?'image-delete':'image-list','/api/images/'+endpoint,{method:'POST',headers:ctx().getRequestHeaders(),body:JSON.stringify(body)},{fetchImpl:hostFetch});
+    assertCurrentUser();
+    const response=await checkedFetch(endpoint==='delete'?'image-delete':'image-list','/api/images/'+endpoint,{method:'POST',headers:ctx().getRequestHeaders(),body:JSON.stringify(body)},{fetchImpl:hostFetch});
+    assertCurrentUser();
+    return response;
 }
 async function listImages(folder){
+    assertCurrentUser();
     folder=validateArchivePath(folder);indexChatImages();
     const names=folder.includes('/')?[]:await (await imageAPI('list',{folder,sortField:'date',sortOrder:'desc'})).json();
     const images=names.filter(name=>typeof name==='string'&&imageDay(name)).map(name=>({folder,name,day:imageDay(name),url:archiveImageURL(folder,name)}));
@@ -562,12 +576,14 @@ async function deleteImages(folder,urls,{parent,preserveSamples=false,days}={}) 
     if(candidates.length>24)question.append(el('p',`共 ${candidates.length} 张，下方预览前 24 张。`));
     question.append(previews);
     if(!await confirmSettings(question,'删除图片',{parent}))return false;
+    assertCurrentUser();
     const removed=[];let failure;
     for(const image of candidates){
         if(protectedImage(image))continue;
         try{await imageAPI('delete',{path:`user/images/${image.folder}/${image.name}`});removed.push(image);}
         catch(error){failure=error;break;}
     }
+    assertCurrentUser();
     const paths=removed.map(image=>`user/images/${image.folder}/${image.name}`);let changed=false;
     for(const {url} of removed)delete settings.imageArchive[url];if(removed.length)save();
     for(const message of ctx().chat)for(const {swipe,slot,record} of swipeImageRecords(message)){

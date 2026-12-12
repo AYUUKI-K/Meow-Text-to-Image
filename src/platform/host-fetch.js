@@ -9,20 +9,26 @@ export async function hostFetch(url, options = {}, { fetchImpl = fetch, timeoutM
         }
         external.addEventListener('abort', onAbort, { once: true });
     }
-    let timer;
+    const {signal} = controller;
+    let onCancel;
+    const cancelled = new Promise((_, reject) => {
+        onCancel = () => reject(signal.reason);
+        signal.addEventListener('abort', onCancel, {once:true});
+    });
+    const timer = setTimeout(() => {
+        controller.abort(Object.assign(Error('酒馆请求超时，请刷新列表后确认结果'), {name:'TimeoutError'}));
+    }, timeoutMs);
     try {
         return await Promise.race([
-            Promise.resolve().then(() => fetchImpl(url, { ...options, signal: controller.signal })),
-            new Promise((_, reject) => {
-                timer = setTimeout(() => {
-                    const error = Object.assign(Error('酒馆请求超时，请刷新列表后确认结果'), { name: 'TimeoutError' });
-                    reject(error);
-                    controller.abort(error);
-                }, timeoutMs);
+            cancelled,
+            Promise.resolve().then(() => {
+                if (signal.aborted) throw signal.reason;
+                return fetchImpl(url, { ...options, signal });
             }),
         ]);
     } finally {
         clearTimeout(timer);
+        signal.removeEventListener('abort', onCancel);
         external?.removeEventListener('abort', onAbort);
     }
 }

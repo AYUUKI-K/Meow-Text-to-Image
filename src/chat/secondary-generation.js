@@ -186,6 +186,7 @@ export function createSecondaryGeneration({
             onFeedback();
         };
         const existing=blocks(message);
+        const previousTags=readSecondaryTags(message,swipe);
         if(existing.length){
             const canSupplement=inline&&output.egg&&
                 !existing.some(block=>block.egg)&&!parseGenerationBody(text,settings.pattern,reasoningFormat(),output.eggMarker).marked;
@@ -289,7 +290,6 @@ export function createSecondaryGeneration({
             if(eggOnly&&!tags.length)throw Error('副 API 没有返回可用的彩蛋绘图词');
             if(roleError)notices.warning(`已跳过使用未知角色调用的图。${roleError.message}`,'副API 出词');
             const {anchors,count}=returned;
-            const previousTags=readSecondaryTags(message,swipe);
             const plan=planSecondaryUpdate({
                 text,drawings:tags,anchors,count,pattern:settings.pattern,format:reasoningFormat(),previousTags,
             });

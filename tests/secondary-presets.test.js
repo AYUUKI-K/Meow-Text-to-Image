@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {activeSecondaryPreset, addSecondaryPreset, listedSecondaryMacros, readSecondaryLibrary, readSecondaryPreset, secondaryPresetFile, secondaryPresets} from '../src/prompts/secondary-presets.js';
-import {buildSecondaryMessages, requestSecondaryModels, requestSecondaryTags} from '../src/prompts/secondary-tags.js';
+import {buildSecondaryMessages, requestSecondaryTags} from '../src/prompts/secondary-tags.js';
+import {requestSecondaryModels} from '../src/prompts/secondary-api.js';
 import {insertDrawingTags, numberedReply, roleList, expandRoleTags} from '../src/chat/secondary-placement.js';
 import {prepareSecondaryChat,secondaryProfiles} from '../src/chat/secondary-tags.js';
 import {drawingOptions, withDrawingOptions, worldDrawingPolicy} from '../src/prompts/drawing-options.js';

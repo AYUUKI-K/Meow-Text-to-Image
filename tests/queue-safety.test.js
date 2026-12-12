@@ -28,11 +28,20 @@ test('timeout aborts an ignored-signal bridge without waiting for its body or ac
  assert.equal(signal.aborted,true);finish('late image');
  assert.equal(await withGenerationTimeout(async()=> 'image',{timeoutMs:100}),'image');
 });
-test('direct generation covers body reads, validates lease after key lookup and preserves timeout source',async()=>{
+test('direct generation covers body reads, validates lease after key lookup and preserves timeout source',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
  const events=[];let signal;
- const client=createDirectClient({settings:{},save(){},getHeaders:()=>({}),getKey:async()=>{events.push('key');return 'fixture-key';},unzipPNG:async()=> 'image',fetchImpl:async(url,options)=>{events.push('send');signal=options.signal;return {ok:true,arrayBuffer:()=>new Promise(()=>{})};}});
- await assert.rejects(client.generate({vibes:[]},{timeoutMs:10,beforeSend:async()=>events.push('lease')}),error=>error.name==='TimeoutError');
- assert.deepEqual(events,['key','lease','send']);assert.equal(signal.aborted,true);
+ const client=createDirectClient({settings:{},save(){},getHeaders:()=>({}),getKey:async()=>{events.push('key');return 'fixture-key';},unzipPNG:async()=> 'image',fetchImpl:async(url,options)=>{
+  events.push('send');signal=options.signal;
+  return {ok:true,arrayBuffer:()=>{events.push('body');return new Promise(()=>{});}};
+ }});
+ const pending=client.generate({vibes:[]},{now:()=>0,timeoutMs:10,beforeSend:async()=>{events.push('lease');}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(events,['key','lease','send','body']);
+ t.mock.timers.tick(9);assert.equal(signal.aborted,false);
+ t.mock.timers.tick(1);
+ await assert.rejects(pending,error=>error.name==='TimeoutError'&&error.source==='nai-generation');
+ assert.equal(signal.aborted,true);
 });
 test('a page resuming after lease expiry cannot send NAI while another holder is active',async()=>{
  let now=0,sent=0;const queue=new LeaseQueue({now:()=>now});

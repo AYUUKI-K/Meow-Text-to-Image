@@ -12,6 +12,7 @@ for(const file of ['src/prompts/prompt-templates.js','src/prompts/prompt-setting
 publicFiles.add('tests/support/custom-connection-preview.mjs');
 publicFiles.add('src/novelai/character-prompts.js');
 publicFiles.add('src/prompts/secondary-tags.js');
+publicFiles.add('src/prompts/secondary-api.js');
 publicFiles.add('src/prompts/secondary-macros.js');
 publicFiles.add('src/prompts/secondary-presets.js');
 publicFiles.add('src/prompts/electronic-ghost.js');
@@ -995,7 +996,7 @@ else if(req.url==='/scripts/extensions.js')body=mock;
 else if(req.url==='/scripts/popup.js')body=popup;
 else if(req.url==='/scripts/utils.js')body=`let saved=1892737847709;export async function saveBase64AsFile(data,folder,prefix,extension='png'){if(new URL(location.href).searchParams.has('track-image-writes'))(window.preview.imageWriteAttempts??=[]).push({folder,extension});if(window.preview.failImageSave)throw Error('fixture storage HTTP 500');if(new URL(location.href).searchParams.has('favorites')||folder==='miao-nai-jpg'||folder==='miao-nai-thumbnails'||folder==='miao-nai-favorites'||new URL(location.href).searchParams.has('samples-archives')||new URL(location.href).searchParams.has('prompt-files')){const name=prefix+'.'+extension;(window.preview.imageWrites??=[]).push({folder,name,data});if(folder===window.preview.settings.folder)window.preview.files.push(name);await fetch('/fixture-image-save',{method:'POST',body:JSON.stringify({data,folder,name})});return '/user/images/'+folder+'/'+name;}return '/user/images/miao-nai/miao-'+(saved++)+'.png';}export async function download(blob,name,type){if(new URL(location.href).searchParams.has('vibe-files')||new URL(location.href).searchParams.has('export-format')||new URL(location.href).searchParams.has('prompt-files')||new URL(location.href).searchParams.has('feature-update')||new URL(location.href).searchParams.has('export-update'))(window.preview.exported??=[]).push({blob,name});(window.preview.nativeDownloads??=[]).push({name,type,size:blob.size});return {delivered:true};}`;
 else if(req.url==='/scripts/secrets.js')body=`export const SECRET_KEYS={NOVEL:'novel'};export async function writeSecret(){window.preview.secretWrites=(window.preview.secretWrites||0)+1;return 'fixture-id';}`;
-else if(req.url==='/scripts/user.js')body=`export const getCurrentUserHandle=()=>'miao-preview-user';`;
+else if(req.url==='/scripts/user.js')body=`export const getCurrentUserHandle=()=>window.preview?.userHandle??'miao-preview-user';`;
 else if(req.url==='/lib/jszip.min.js'&&process.env.MIAO_ST_ROOT)body=await readFile(new URL('public/lib/jszip.min.js', 'file:///'+process.env.MIAO_ST_ROOT.replaceAll('\\','/').replace(/\/$/,'')+'/'));
 else if(req.url==='/lib/showdown.js'&&process.env.MIAO_SHOWDOWN_PATH){body=await readFile(process.env.MIAO_SHOWDOWN_PATH);}
 else if(req.url==='/lib/showdown.js'&&process.env.MIAO_ST_ROOT)body=await readFile(new URL('node_modules/showdown/dist/showdown.js','file:///'+process.env.MIAO_ST_ROOT.replaceAll('\\','/').replace(/\/$/,'')+'/'));

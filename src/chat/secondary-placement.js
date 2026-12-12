@@ -206,7 +206,7 @@ export function insertDrawingTags(body, paragraphs, drawings, egg, maxOrdinary =
     byOffset.set(offset, tags);
   }
   let text = '', cursor = 0;
-  const starts = new Set();
+  const starts = new Map();
   const eggStarts = new Set();
   for (const [offset, tags] of [...byOffset].sort(([a], [b]) => a - b)) {
     text += body.slice(cursor, offset);
@@ -214,7 +214,7 @@ export function insertDrawingTags(body, paragraphs, drawings, egg, maxOrdinary =
       text += gap;
       if (isEgg && egg?.atTail) text += secondaryTailEggMarker + newline;
       if (title) text += `┈┈${escapeDecoration(title)}┈┈${newline}`;
-      starts.add(text.length);
+      starts.set(text.length,tag);
       if (isEgg) eggStarts.add(text.length);
       text += tag;
       if (eggDescription) {
