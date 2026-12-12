@@ -219,9 +219,10 @@ function secondaryOutputRule(options, inline, capture, {specializationInPreset =
         if (options.title) rule.push(`每个 <draw>（包括彩蛋）都必须有且仅有一个 <title>，放在 <tags> 前，不可留空。只填一行标题正文，两侧不要加任何分隔符。由你根据这张图创作标题、装饰符号和颜文字。标题风格：${options.titleStyle}。例如 ✦·窗边晨光·(｡•ᴗ•｡)·✦。`);
         else rule.push('省略 <title> 字段。');
         if (options.egg) {
-            const location=options.eggAtTail?'本楼末尾':'原有彩蛋标记之后';
+            const location=options.eggAtTail?'本楼末尾':options.eggMarker?`本楼指定的彩蛋标记（${options.eggMarker}）之后`:'原有彩蛋标记之后';
             rule.push(`最后用独立的 <draw egg="true"> 返回一张彩蛋图，省略 after 和 quote。插件会将它放到${location}。`);
             if(options.eggFromBody)rule.push('发送的内容里没有单独的彩蛋情节，请根据本楼正文构思一个简短彩蛋。');
+            else rule.push('优先根据标记里的情节作画。即使里面已有小剧场、摘要或对白，仍需返回这张图的绘图词。');
         }
         else rule.push('本楼不输出彩蛋条目。');
         if (options.egg && options.eggDescription) rule.push('彩蛋的 <draw> 用 <egg_description> 返回解析，其他插图不加。');
@@ -301,8 +302,12 @@ export async function requestSecondaryTags(connection, key, body, {signal, fetch
         const visible=maskReasoning(text);
         if(!visible.trim())throw Error('副API 未返回可见的绘图提示词');
         if(!/<(?:drawings|draw)\b|<!DOCTYPE/i.test(visible)){
-            const tags=extractSecondaryTags(visible,maxTags,delimiterPattern(capture.start,capture.end))
+            const tags=extractSecondaryTags(visible,connection.output?.eggOnly?2:maxTags,delimiterPattern(capture.start,capture.end))
                 .filter(({prompt})=>!/<\/?[a-z][^>]*>/i.test(prompt));
+            if(connection.output?.eggOnly&&tags.length===1){
+                const [drawing]=tags;
+                return [{...drawing,egg:true,tag:wrappedDrawing(capture,drawing.prompt,drawing.frame)}];
+            }
             if(tags.length)return tags;
         }
         const {drawings, errors} = drawingResponse(visible, capture, connection.output);

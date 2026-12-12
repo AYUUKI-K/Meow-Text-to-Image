@@ -1,26 +1,17 @@
 import {maskReasoning,parseBodyBlocks} from '../core/core.js';
 import {eggBoundary,secondaryTailEggMarker} from '../chat/secondary-placement.js';
 
-// A custom separator must occupy a visible line unless it is MeowFM XML.
 export function parseGenerationBody(text,pattern,format={},marker=''){
     text=String(text??'');
-    const visible=maskReasoning(text,format),blocks=parseBodyBlocks(text,pattern,format),positions=[];
+    const visible=maskReasoning(text,format),blocks=parseBodyBlocks(text,pattern,format);
     marker=String(marker||'').trim();
-    if(marker&&!/[\r\n]/.test(marker)){
-        let offset=0;
-        for(const line of visible.split('\n')){
-            const start=offset+line.indexOf(marker);
-            if(line.trim()===marker&&!blocks.some(b=>start>=b.start&&start<b.start+b.raw.length))positions.push(start);
-            offset+=line.length+1;
-        }
-    }
     // The image prompt may mention XML literally. Mask its span before looking
     // for a real separator, retaining the original reply's offsets.
     let xmlSource=visible;
     for(const {raw,start} of blocks){
-        if(raw.includes('<'))xmlSource=xmlSource.slice(0,start)+raw.replace(/[^\r\n]/g,' ')+xmlSource.slice(start+raw.length);
+        xmlSource=xmlSource.slice(0,start)+raw.replace(/[^\r\n]/g,' ')+xmlSource.slice(start+raw.length);
     }
-    const xml=eggBoundary(xmlSource);
+    const boundary=eggBoundary(xmlSource,marker);
     const adjacent=(end,source=visible)=>{
         if(end===undefined)return null;
         const next=blocks.find(block=>block.start>=end);
@@ -29,8 +20,10 @@ export function parseGenerationBody(text,pattern,format={},marker=''){
     // The plugin adds this comment only when the ordinary reply has no MeowFM.
     const tailMarker=text.lastIndexOf(secondaryTailEggMarker);
     const tail=tailMarker<0?null:adjacent(tailMarker+secondaryTailEggMarker.length,text);
-    const marked=adjacent(positions.length===1?positions[0]+marker.length:undefined)??adjacent(xml?.end)??tail;
-    return {blocks,marked,hasMarker:!!xml||positions.length>0};
+    // Old releases placed saved bonuses at MeowFM even with a custom marker.
+    const legacy=!boundary&&marker?eggBoundary(xmlSource):undefined;
+    const marked=adjacent(boundary?.end)??tail??adjacent(legacy?.end);
+    return {blocks,marked,hasMarker:!!boundary||!!legacy};
 }
 export function generationCandidates(parsed,{streaming=false,eggEnabled=false,implicitEgg=true}={}){
     const last=parsed.blocks.at(-1);

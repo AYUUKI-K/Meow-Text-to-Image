@@ -2,7 +2,7 @@ import {maskReasoning,renderedBlockRange,stripMarkdownText} from '../core/core.j
 import {eggBoundary} from './secondary-placement.js';
 
 // Reconcile cards against the host-rendered text and observe replacements of the chat DOM.
-export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bindingFor,renderTaskLookup,feedbackFor,isStreaming,captureSettings,reasoningFormat,onChatMutation}){
+export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bindingFor,renderTaskLookup,feedbackFor,isStreaming,captureSettings,reasoningFormat,eggMarker,onChatMutation}){
     let chatObserver,chatRootObserver,observedChat;
 
     function collectVisibleText(root) {
@@ -39,11 +39,11 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
         const local=Math.max(0,Math.min(target.n.length,offset-target.start));
         const range=document.createRange();range.setStart(target.n,local);range.collapse(true);range.insertNode(node);return true;
     }
-    function keepEggAfterMeowFM(root,card,message,block){
+    function keepEggAfterFold(root,card,message,block){
         let fold=card.parentElement.closest('details');
         if(!fold||!root.contains(fold))return;
         const visible=maskReasoning(message.mes,reasoningFormat());
-        const boundary=eggBoundary(visible);
+        const boundary=eggBoundary(visible,eggMarker());
         if(!boundary||block.start<boundary.end||
             visible.slice(boundary.end,block.start).replace(/^\s*┈┈[^\r\n]+┈┈\s*$/,'').trim())return;
         // A display regex can turn the MeowFM text anchor into a fold.
@@ -98,11 +98,16 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
             try{
                 const index=mes.getAttribute('mesid');if(index===null||!/^\d+$/.test(index))return;
                 const message=ctx().chat[Number(index)],root=mes.querySelector('.mes_text');
-                const label=feedbackFor(message);
+                const feedback=feedbackFor(message);
                 let status=mes.querySelector('.miao-secondary-feedback');
-                if(label&&root&&!mes.querySelector('textarea.edit_textarea,#curEditTextarea')){
+                if(feedback&&root&&!mes.querySelector('textarea.edit_textarea,#curEditTextarea')){
                     if(!status){status=el('div',undefined,'miao-secondary-feedback');status.setAttribute('role','status');root.after(status);}
-                    if(status.textContent!==label)status.textContent=label;
+                    if(status.firstChild?.nodeValue!==feedback.text)status.replaceChildren(document.createTextNode(feedback.text));
+                    let retry=status.querySelector('button');
+                    if(feedback.retryEgg){
+                        if(!retry){retry=el('button','只补彩蛋','miao-button');retry.type='button';status.append(retry);}
+                        retry.onclick=feedback.retryEgg;
+                    }else retry?.remove();
                 }else status?.remove();
                 if(!message||!root)return;
                 // The host replaces .mes_text with its editor. Never insert cards into it.
@@ -136,7 +141,7 @@ export function createChatImageRenderer({ctx,el,blocks,describeCard,makeCard,bin
                     }else if(block.secondary)root.append(card);
                     else {
                         replaceLiteral(root,block.raw,card,message,block);
-                        keepEggAfterMeowFM(root,card,message,block);
+                        keepEggAfterFold(root,card,message,block);
                     }
                 }
                 for(const old of existing)if(!used.has(old)){old._cancelGesture?.();old.remove();}

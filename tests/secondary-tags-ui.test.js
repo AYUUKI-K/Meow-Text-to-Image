@@ -479,6 +479,11 @@ test('manual secondary gestures extract the visible floor and only the image but
                 if(request)requests.push(request);
                 const role=request?.messages.some(message=>message.content.includes('试用人物 = black hair, yellow eyes'))?'$试用人物$':'short hair';
                 const messages=request?.messages.map(message=>message.content).join('\n')??'';
+                if(messages.includes('彩蛋补写测试')){
+                    const content='<drawings><draw after="P01"><tags>ignore ordinary</tags></draw><draw after="/snow"><tags>chibi teapot</tags></draw></drawings>';
+                    await route.fulfill({headers:{'access-control-allow-origin':'*'},json:{choices:[{message:{content}}]}});
+                    return;
+                }
                 if(messages.includes('折叠彩蛋隔离测试')){
                     await route.fulfill({headers:{'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type'},
                         json:{choices:[{message:{content:'<drawings><draw after="meow_FM"><title>茶杯彩蛋</title><tags>START-FIG teacup, sunset END-FIG</tags></draw></drawings>'}}]}});
@@ -745,6 +750,7 @@ test('manual secondary gestures extract the visible floor and only the image but
             await page.locator('#chat [mesid="9"] .miao-secondary-feedback').filter({hasText:'写好啦'}).waitFor();
             assert.equal(await page.locator('#chat .miao-secondary-feedback').count(),1);
             const recovered=await page.evaluate(()=>window.preview.chat[9].mes);
+            await page.locator('#chat [mesid="9"] .miao-secondary-feedback').getByRole('button',{name:'只补彩蛋'}).waitFor();
             assert.match(recovered,/┈┈雨 &amp; 灯┈┈\nSTART-FIGrain, black umbrellaEND-FIG/);
             assert.match(recovered,/START-FIGwindow lightEND-FIG/);
             assert.doesNotMatch(recovered,/缺少结束标签/);
@@ -897,6 +903,33 @@ test('manual secondary gestures extract the visible floor and only the image but
             assert.equal(await page.evaluate(()=>{const last=window.preview.calls.at(-1);return last.width??last.parameters.width;}),noMarker.eggWidth);
             await page.locator('#miao-nai-menu').click();
             await nav.getByRole('button',{name:'资源',exact:true}).click();
+            const marker=page.getByRole('textbox',{name:'彩蛋位置（XML 标签）'});
+            await marker.fill('/snow');await marker.blur();
+            await page.waitForFunction(()=>window.preview.settings.promptConfig.params.eggMarker==='/snow');
+            await page.getByRole('button',{name:'关闭设置',exact:true}).click();
+            const unfinished='彩蛋补写测试。\nSTART-FIG original END-FIG\n<snow>小茶壶。</snow>\n<meow_FM>旧摘要</meow_FM>\n<details>状态栏</details>';
+            const oldFloor=await page.evaluate(async mes=>{
+                const p=window.preview,id=p.chat.length;
+                p.chat.push({name:'Reply',mes,swipes:[mes],swipe_id:0});
+                document.getElementById('chat').insertAdjacentHTML('beforeend',`<div class="mes" mesid="${id}" style="min-height:400px"><div class="mes_text"></div></div>`);
+                p.context.updateMessageBlock(id,p.chat[id]);
+                await p.emit('MESSAGE_RECEIVED',id,'normal');
+                return id;
+            },unfinished);
+            const beforeRepair=requests.length;
+            await showFloor(oldFloor);await tripleTap();
+            const repair=page.locator(`#chat [mesid="${oldFloor}"]`).getByRole('button',{name:'只补彩蛋'});
+            await repair.waitFor();assert.equal(requests.length,beforeRepair);
+            await repair.click();
+            await page.waitForFunction(id=>window.preview.chat[id].mes.includes('chibi teapot'),oldFloor);
+            assert.equal(await page.evaluate(id=>window.preview.chat[id].mes,oldFloor),unfinished.replace('</snow>','</snow>\n\nSTART-FIGchibi teapotEND-FIG'));
+            assert.match(requests.at(-1).messages.map(m=>m.content).join('\n'),/正文图 0 张/);
+            await showFloor(oldFloor);await tripleTap();
+            assert.equal(requests.length,beforeRepair+1);
+            assert.equal(await repair.count(),0);
+            await page.locator('#miao-nai-menu').click();
+            await nav.getByRole('button',{name:'资源',exact:true}).click();
+            assert.equal(await marker.inputValue(),'/snow');
             await page.getByRole('combobox',{name:'来源',exact:true}).selectOption('builtin');
             await page.waitForFunction(()=>window.preview.settings.tagSource==='builtin'&&!document.querySelector('#chat .miao-secondary-feedback'));
             await page.close();

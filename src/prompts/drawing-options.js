@@ -34,7 +34,8 @@ export function drawingOptions(config) {
     ]));
     const titleStyle = config?.version === 2 ? treeText(config,'output.subtitle').replace(/┈+/g,'') :
         '带装饰符号和颜文字的一行绘画标题';
-    return {count, ...modules, titleStyle, orientation: String(config?.orientation ?? '').toUpperCase()};
+    const eggMarker=config?.version===2?config.params?.eggMarker:config?.fixed?.彩蛋标签;
+    return {count, ...modules, eggMarker:eggMarker??'/meow_FM', titleStyle, orientation: String(config?.orientation ?? '').toUpperCase()};
 }
 
 export function withDrawingOptions(config, values) {
@@ -43,11 +44,11 @@ export function withDrawingOptions(config, values) {
     if (config?.version === 2) {
         const enabledById = {...config.enabledById};
         for (const [key,[id]] of Object.entries(drawingModules)) enabledById[id] = Boolean(values[key]);
-        return validateTreeSettings({...config, params:{...config.params,count}, enabledById, orientation:values.orientation});
+        return validateTreeSettings({...config, params:{...config.params,count,eggMarker:values.eggMarker??config.params.eggMarker}, enabledById, orientation:values.orientation});
     }
     const modules = {...config.modules};
     for (const [key,[,legacy]] of Object.entries(drawingModules)) modules[legacy] = Boolean(values[key]);
-    return {...config, fixed:{...config.fixed,张数:count}, modules, orientation:values.orientation.toLowerCase()};
+    return {...config, fixed:{...config.fixed,张数:count,彩蛋标签:values.eggMarker??config.fixed?.彩蛋标签}, modules, orientation:values.orientation.toLowerCase()};
 }
 
 export function limitDrawingCount(count, max) {

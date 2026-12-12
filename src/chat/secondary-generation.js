@@ -5,6 +5,7 @@ import { activeSecondaryPreset, listedSecondaryMacros, readSecondaryLibrary } fr
 import { inlineSecondaryPreset, manualSecondaryGeneration, requestSecondaryTags, secondaryBody, secondaryEnabled } from '../prompts/secondary-tags.js';
 import { filterDrawingWorldEntries } from '../resources/resources.js';
 import { planSecondaryUpdate, saveSecondaryUpdate } from './secondary-application.js';
+import { parseGenerationBody } from '../profiles/easter-egg-selection.js';
 import { expandRoleTags, numberedReply, roleList } from './secondary-placement.js';
 import { prepareSecondaryChat, readSecondaryTags, secondaryProfiles } from './secondary-tags.js';
 import { assistantMessage, isPendingSwipe, replyProcessor } from './visible-message.js';
@@ -31,7 +32,7 @@ export function createSecondaryGeneration({
     function feedbackFor(message){
         const item=secondaryFeedback;
         return settings.enabled&&secondaryEnabled(settings)&&message&&item?.message===message&&
-            item.chat===currentChat()&&item.swipe===(message.swipe_id??0)?item.text:'';
+            item.chat===currentChat()&&item.swipe===(message.swipe_id??0)?item:null;
     }
 
     function lastRequest(preset){
@@ -148,10 +149,10 @@ export function createSecondaryGeneration({
             const start=drawingCaptionStart(visible,block.start),end=block.start+block.raw.length;
             visible=visible.slice(0,start)+visible.slice(start,end).replace(/[^\r\n]/g,' ')+visible.slice(end);
         }
-        return visible.replace(/<\/?(?:content|message)>/gi,tag=>' '.repeat(tag.length));
+        return visible;
     }
 
-    async function runSecondaryTags(message,{manual=false}={}){
+    async function runSecondaryTags(message,{manual=false,eggOnly=false}={}){
         const connection=settings.secondaryTagAPI,chat=currentChat(),swipe=message.swipe_id??0,text=message.mes;
         const originalIndex=ctx().chat.indexOf(message);
         let expectedText=text;
@@ -174,19 +175,32 @@ export function createSecondaryGeneration({
         if(secondaryJob?.controller.signal.aborted)secondaryJob=null;
         if(!settings.enabled||!secondaryEnabled(settings)||(!manual&&secondarySession)||secondaryJob||!matchesTarget())return;
         const existingNote='这楼已经有绘图词啦，直接画就好喵。';
-        if(blocks(message).length){
-            showSecondaryFeedback(message,existingNote);
-            if(manual)notices.info(existingNote,'喵喵文生图');
-            return;
-        }
+        const library=settings.secondaryTagPresets,preset=activeSecondaryPreset(readSecondaryLibrary(settings));
+        const inline=inlineSecondaryPreset(preset),capture=captureSettings();
+        const promptConfig=settings.promptConfig,output=drawingOptions(promptConfig);
+        const offerEgg=feedback=>{
+            feedback.retryEgg=()=>{
+                if(secondaryFeedback!==feedback||chat!==currentChat()||message.mes!==expectedText||(message.swipe_id??0)!==swipe)return;
+                void runSecondaryTags(message,{manual,eggOnly:true}).catch(onError);
+            };
+            onFeedback();
+        };
+        const existing=blocks(message);
+        if(existing.length){
+            const canSupplement=inline&&output.egg&&
+                !existing.some(block=>block.egg)&&!parseGenerationBody(text,settings.pattern,reasoningFormat(),output.eggMarker).marked;
+            if(!eggOnly||!canSupplement){
+                const feedback=showSecondaryFeedback(message,existingNote);
+                if(manual&&canSupplement)offerEgg(feedback);
+                if(manual)notices.info(existingNote,'喵喵文生图');
+                return;
+            }
+        }else if(eggOnly)return;
         if(!connection){
             showSecondaryFeedback(message,'先去资源页配好副 API 喵。');
             throw Error('请在「资源」页配置副API');
         }
         if(!isCurrentUser())throw Error('酒馆用户已切换，请刷新页面后重试');
-        const library=settings.secondaryTagPresets,preset=activeSecondaryPreset(readSecondaryLibrary(settings));
-        const inline=inlineSecondaryPreset(preset),capture=captureSettings();
-        const promptConfig=settings.promptConfig,output=drawingOptions(promptConfig);
         const binding=roleBindingSnapshot();
         if(!text?.trim())return;
         const controller=new AbortController();
@@ -235,11 +249,11 @@ export function createSecondaryGeneration({
                 const rawVisible=inline?secondaryRawBody(text,settings.pattern,reasoningFormat()):'';
                 const prepared=inline?numberedReply(body,rawVisible,marker):{text:body};
                 const anchors=prepared.anchors;
-                if(anchors&&output.egg&&!anchors.egg)anchors.egg={end:rawVisible.trimEnd().length,atTail:true};
+                if(anchors&&output.egg&&!anchors.egg)anchors.egg={end:text.trimEnd().length,atTail:true};
                 if(inline&&!prepared.text)throw Error('没有可定位的正文段落');
-                const available=inline?anchors.paragraphs.length:output.count.max;
+                const available=eggOnly?0:inline?anchors.paragraphs.length:output.count.max;
                 const count=limitDrawingCount(output.count,available);
-                const requestOutput={...output,count,
+                const requestOutput={...output,count,eggMarker:marker,eggOnly,
                     egg:inline&&output.egg,
                     eggAtTail:anchors?.egg?.atTail===true,
                     eggFromBody:!prepared.eggVisible,
@@ -264,13 +278,15 @@ export function createSecondaryGeneration({
             const returned=await Promise.race([work,cancelled]);
             if(!current()||controller.signal.aborted)return;
             if(!returned){feedback.text='这楼没有要配图的段落喵。';return;}
-            if(blocks(message).length){feedback.text=existingNote;return;}
+            if(!eggOnly&&blocks(message).length){feedback.text=existingNote;return;}
             let roleError;
-            const tags=returned.tags.filter(({prompt})=>{
+            const tags=returned.tags.filter(({prompt,egg})=>{
+                if(eggOnly&&!egg)return false;
                 try{expandRoleTags(prompt,roleTags);return true;}
                 catch(error){roleError??=error;return false;}
             });
             if(!tags.length&&roleError)throw roleError;
+            if(eggOnly&&!tags.length)throw Error('副 API 没有返回可用的彩蛋绘图词');
             if(roleError)notices.warning(`已跳过使用未知角色调用的图。${roleError.message}`,'副API 出词');
             const {anchors,count}=returned;
             const previousTags=readSecondaryTags(message,swipe);
@@ -289,10 +305,16 @@ export function createSecondaryGeneration({
             if(!current())return;
             if(secondaryRequestPreview?.message===message)secondaryRequestPreview.text=plan.text;
             feedback.text=`绘图词写好啦，共 ${plan.inserted.length+plan.sidecar.length} 组喵。`;
+            const missingEgg=inline&&output.egg&&!plan.inserted.some(item=>item.egg);
+            if(missingEgg){
+                feedback.text='正文绘图词写好啦，这次缺了彩蛋喵。';
+                offerEgg(feedback);
+            }
             if(plan.inserted.length){try{await refreshSecondaryMessage(message);}catch{}}
             if(!current())return;
             if(inline){
-                if(plan.inserted.length)notices.success(manual?'提示词已写入，点「生成插图」即可生图':`已写入 ${plan.inserted.length} 个绘图提示词`,'喵喵文生图');
+                if(missingEgg)notices.warning('已保存正文绘图词，可在本楼点「只补彩蛋」。','副API');
+                else if(plan.inserted.length)notices.success(manual?'提示词已写入，点「生成插图」即可生图':`已写入 ${plan.inserted.length} 个绘图提示词`,'喵喵文生图');
                 if(plan.sidecar.length)notices.warning(`${plan.sidecar.length} 个提示词未定位到段落，已保留在本楼出图卡片。`,'副API');
                 if(plan.skipped)notices.warning(`已跳过 ${plan.skipped} 个提示词：段号无效、重复或超过张数上限。`,'副API');
                 else if(plan.ordinary<count.min)notices.warning(`副API 返回了 ${plan.ordinary} 张正文图的提示词，少于要求的 ${count.min} 张。`,'副API');
@@ -312,6 +334,7 @@ export function createSecondaryGeneration({
             if(current() && (!controller.signal.aborted || error?.name!=='AbortError')){
                 const detail=error.message||'副 API 未能生成或保存提示词';
                 feedback.text='这次没写好喵，看看错误提示吧。';
+                if(eggOnly)offerEgg(feedback);
                 notices.error(detail,'副API 生成提示词失败',{escapeHtml:true});
             }
         }finally{

@@ -95,6 +95,17 @@ test('normal figures stay in distinct prose paragraphs and the bonus reuses the 
     assert.equal(insertDrawingTags('单段。',[{id:'P01',end:3}],drawings.slice(-1)).starts.size,0);
 });
 
+test('configured XML places the bonus after the named section while later notes remain unnumbered',()=>{
+    const custom='灯亮了。\n<snow scene="1"><details>猫推倒茶杯。</details></snow>\n<meow_FM>记录</meow_FM>\n<details>状态栏</details>';
+    for(const marker of ['snow','/snow','<snow>','</snow>']){
+        const result=numberedReply(custom,custom,marker);
+        assert.equal(result.anchors.paragraphs.length,1);
+        assert.equal(result.anchors.egg.end,custom.indexOf('</snow>')+7);
+        assert.match(result.text,/猫推倒茶杯/);
+        assert.equal(result.text.match(/\[P\d+\]/g).length,1);
+    }
+});
+
 test('numbering preserves HTML paragraph boundaries and does not invent offsets for regex-only text',()=>{
     const raw='<p>她推开窗。\n风吹了进来。</p><p>他拿起杯子。</p>';
     const {text,anchors}=numberedReply('序言（正则添加）。\n<p>她推开窗。\n风吹了进来。</p><p>他拿起杯子。</p>',raw);

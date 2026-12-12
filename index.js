@@ -728,6 +728,7 @@ const {describeCard,makeCard,bindingFor}=chatImageCards;
 const {render:renderAll}=createChatImageRenderer({
     ctx,el,blocks,describeCard,makeCard,bindingFor,renderTaskLookup,
     feedbackFor:message=>secondaryGeneration.feedbackFor(message),
+    eggMarker:()=>secondaryEnabled(settings)?configuredEggMarker():settings.tagSource==='builtin'?builtinOutput()?.eggMarker:'',
     isStreaming:message=>streamActive&&generationChat===currentChat()&&message===latestImageMessage(ctx().chat),
     captureSettings,reasoningFormat,onChatMutation:scheduleRender,
 });

@@ -224,18 +224,22 @@ export function createResourcesView({
             }
             const count=field(rules,'正文图张数',options.count.text,()=>{});
             count.placeholder='例如 2 或 2~3';
+            const marker=secondary&&field(rules,'彩蛋位置（XML 标签）',options.eggMarker,()=>{});
+            if(marker){marker.placeholder='例如 /meow_FM 或 /snow';marker.maxLength=16000;}
             const orientation=field(rules,'发送的性向',options.orientation,()=>{},{options:drawingOrientations});
             const syncRules=()=>{
                 const current=drawingOptions(settings.promptConfig);
                 count.value=current.count.text;orientation.value=current.orientation;
+                if(marker)marker.value=current.eggMarker;
                 for(const [key,control] of Object.entries(controls))control.checked=current[key];
             };
             commitRules=()=>{
                 if(savingRules)return savingRules;
                 const values={count:count.value,orientation:orientation.value};
                 const current=drawingOptions(settings.promptConfig);
+                if(marker)values.eggMarker=marker.value.trim();
                 for(const [key,control] of Object.entries(controls))values[key]=control.checked;
-                if(values.count===current.count.text&&values.orientation===current.orientation&&Object.keys(controls).every(key=>values[key]===current[key]))return;
+                if(values.count===current.count.text&&values.orientation===current.orientation&&(!marker||values.eggMarker===current.eggMarker)&&Object.keys(controls).every(key=>values[key]===current[key]))return;
                 savingRules=withPromptLock(()=>saveDrawingRules(values)).finally(()=>{savingRules=null;syncRules();});
                 return savingRules;
             };
@@ -243,6 +247,7 @@ export function createResourcesView({
                 controls[key]=switchRow(rules,label,options[key],safe(commitRules),{roleSwitch:true,ariaLabel:'启用'+label}).input;
             }
             count.onchange=safe(commitRules);orientation.onchange=safe(commitRules);
+            if(marker)marker.onchange=safe(commitRules);
         }
         if(secondary){
             const api=section(body,'副API 连接'),saved=settings.secondaryTagAPI;

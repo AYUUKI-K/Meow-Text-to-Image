@@ -42,17 +42,33 @@ export function paragraphsOf(body) {
   return paragraphs;
 }
 
+function xmlMarkerName(marker) {
+  const name = String(marker ?? '').trim().replace(/^<\/?([^<>]+)>$|^\/([^<>]+)$/u, (_, tag, bare) => tag ?? bare);
+  return /^[\p{L}_][\p{L}\p{N}_.:-]*$/u.test(name) ? name.toLowerCase().replace(/^meow_fm$/, 'meowfm') : '';
+}
+
 export function eggBoundary(body, marker = '') {
-  const xml = /<(meow_?fm)\b(?:\s[^<>]*?)?\s*(?:\/>|>[\s\S]*?<\/\1\s*>)/i.exec(body)
-    ?? /<\/meow_?fm\s*>/i.exec(body);
-  if (xml) return {start: xml.index, end: xml.index + xml[0].length};
+  const name = xmlMarkerName(marker || 'meowfm');
+  if (name) {
+    let start, depth = 0;
+    for (const tag of body.matchAll(/<(\/?)([\p{L}_][\p{L}\p{N}_.:-]*)(?:\s[^<>]*?)?\s*(\/?)>/gu)) {
+      if (xmlMarkerName(tag[2]) !== name) continue;
+      if (!depth) start = tag.index;
+      if (tag[1]) depth--;
+      else if (!tag[3]) depth++;
+      if (depth <= 0) return {start, end:tag.index + tag[0].length, xml:true};
+    }
+  }
   let offset = 0;
-  const bracketed=marker&&!/[<>]/.test(marker)?`<${marker}>`:'';
+  let position;
   for (const line of body.split('\n')) {
-    const trimmed=line.trim();
-    if (marker && (trimmed === marker || (bracketed && trimmed === bracketed))) return {start: offset, end: offset + line.trimEnd().length};
+    if (marker && (line.trim() === marker || line.trim() === '<'+marker+'>')) {
+      if (position) return;
+      position = {start:offset, end:offset + line.trimEnd().length};
+    }
     offset += line.length + 1;
   }
+  return position;
 }
 
 export function roleList(text) {
@@ -119,8 +135,10 @@ export function drawingResponse(text, capture, options) {
     } else {
       const quote = draw.getAttribute('quote');
       const eggFlag = draw.getAttribute('egg');
+      const namedAnchor = !number && xmlMarkerName(rawAnchor);
       const egg = eggFlag?.trim().toLowerCase() === 'true' ||
-        (eggFlag === null && /^\/?MEOW_?FM$/.test(rawAnchor ?? ''));
+        (eggFlag === null && ((options?.eggOnly && !rawAnchor && root.children.length===1) || fields.has('egg_description') ||
+          (namedAnchor && namedAnchor === xmlMarkerName(options?.eggMarker || 'meowfm'))));
       if (egg && !options?.egg) continue;
       const frame = frameId(draw.getAttribute('frame')) ?? frameId(marker?.[1]);
       const drawing = {anchor, prompt, tag: wrappedDrawing(capture,prompt,frame), ...(frame?{frame}:{})};
@@ -213,8 +231,15 @@ export function insertDrawingTags(body, paragraphs, drawings, egg, maxOrdinary =
 export function numberedReply(prose, rawVisible, marker) {
   const egg = eggBoundary(rawVisible, marker);
   const filteredEgg = eggBoundary(prose, marker);
-  const outgoing = paragraphsOf(prose.slice(0, filteredEgg?.start));
-  const original = paragraphsOf(rawVisible.slice(0, egg?.start));
+  // A preset may use its ordinary story wrapper as the insertion point.
+  // Keep the story available for ordinary drawings and anchor the bonus after its close.
+  const storyWrapper = ['content','message'].includes(xmlMarkerName(marker));
+  const storyPart = (source, boundary) => {
+    const limit = storyWrapper && boundary?.xml ? boundary.end : boundary?.start;
+    return source.slice(0,limit).replace(/<\/?(?:content|message)>/gi,tag=>' '.repeat(tag.length));
+  };
+  const outgoing = paragraphsOf(storyPart(prose,filteredEgg));
+  const original = paragraphsOf(storyPart(rawVisible,egg));
   const byText = new Map();
   const frequencies = new Map();
   for (const {text, end} of original) {
@@ -236,10 +261,10 @@ export function numberedReply(prose, rawVisible, marker) {
   });
   const known = new Set(paragraphs.map(({id}) => id));
   const numbered = outgoing.map(({id, text}) => known.has(id) ? `${text}\n[${id}]` : text).join('\n\n');
-  const eggText = filteredEgg ? prose.slice(filteredEgg.start) : '';
+  const eggText = filteredEgg && !(storyWrapper && filteredEgg.xml) ? prose.slice(filteredEgg.start) : '';
   return {
     text: [numbered, eggText].filter(Boolean).join('\n\n'),
     anchors: {paragraphs, egg},
-    eggVisible: !!filteredEgg,
+    eggVisible: !!eggText,
   };
 }
